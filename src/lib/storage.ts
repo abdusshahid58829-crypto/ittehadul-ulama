@@ -125,6 +125,7 @@ function buildSeedData(): AppData {
         status: 'active',
       },
     ],
+    applications: [],
     contributions: [
       {
         id: 'con_01',
@@ -423,6 +424,7 @@ function buildEmptyData(): AppData {
       ],
     },
     members: [],
+    applications: [],
     contributions: [],
     facilities: [],
     installments: [],
@@ -463,6 +465,7 @@ export function loadAppData(): AppData {
     return {
       users: normalizedUsers,
       members: Array.isArray(parsed.members) ? parsed.members : [],
+      applications: Array.isArray(parsed.applications) ? parsed.applications : [],
       contributions: Array.isArray(parsed.contributions) ? parsed.contributions : [],
       facilities: Array.isArray(parsed.facilities) ? parsed.facilities : [],
       installments: Array.isArray(parsed.installments) ? parsed.installments : [],

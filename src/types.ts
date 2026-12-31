@@ -18,6 +18,30 @@ export interface UserAccount {
   role: UserRole;
   passwordHash: string;
   createdAt: string;
+  linkedMemberId?: string;
+}
+
+export type MemberApplicationStatus = 'pending' | 'approved' | 'rejected';
+
+export interface MemberApplication {
+  id: string;
+  userId: string;
+  name: string;
+  fatherOrHusband?: string;
+  address: string;
+  nomineeName: string;
+  nomineeRelation?: string;
+  nomineeAddress: string;
+  nid: string;
+  mobile: string;
+  monthlyDueAmount: number;
+  notes?: string;
+  status: MemberApplicationStatus;
+  appliedAt: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  linkedMemberId?: string;
+  rejectReason?: string;
 }
 
 export interface Member {
@@ -137,6 +161,7 @@ export interface SocietyProfile {
 export interface AppData {
   users: UserAccount[];
   members: Member[];
+  applications: MemberApplication[];
   contributions: Contribution[];
   facilities: QarzInvestment[];
   installments: InstallmentPayment[];

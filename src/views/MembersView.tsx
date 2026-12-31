@@ -5,11 +5,13 @@ import {
   Phone,
   Search,
   Trash2,
+  UserCheck,
   UserPlus,
+  UserX,
   Copy,
   Check,
 } from 'lucide-react';
-import type { Member } from '../types';
+import type { Member, MemberApplication } from '../types';
 import {
   copyTextSafe,
   formatBDT,
@@ -25,12 +27,17 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 
 interface MembersViewProps {
   members: Member[];
+  applications: MemberApplication[];
   defaultMonthlyDue: number;
   canWrite: boolean;
   openCreateInitially?: boolean;
+  openApplicationsInitially?: boolean;
   onConsumeInitialCreate?: () => void;
+  onConsumeInitialApplications?: () => void;
   onSaveMember: (member: Member, isNew: boolean) => void;
   onDeleteMember: (memberId: string) => void;
+  onApproveApplication: (app: MemberApplication, monthlyDueAmount: number) => void;
+  onRejectApplication: (appId: string, reason: string) => void;
 }
 
 interface MemberFormState {
@@ -67,13 +74,21 @@ function emptyForm(defaultDue: number): MemberFormState {
 
 export function MembersView({
   members,
+  applications,
   defaultMonthlyDue,
   canWrite,
   openCreateInitially,
+  openApplicationsInitially,
   onConsumeInitialCreate,
+  onConsumeInitialApplications,
   onSaveMember,
   onDeleteMember,
+  onApproveApplication,
+  onRejectApplication,
 }: MembersViewProps) {
+  const [viewTab, setViewTab] = useState<'list' | 'applications'>(
+    openApplicationsInitially ? 'applications' : 'list'
+  );
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
 
@@ -86,9 +101,36 @@ export function MembersView({
   const [deleteTarget, setDeleteTarget] = useState<Member | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  const [approveTarget, setApproveTarget] = useState<MemberApplication | null>(null);
+  const [approveDue, setApproveDue] = useState(String(defaultMonthlyDue));
+  const [rejectTarget, setRejectTarget] = useState<MemberApplication | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+
+  const pendingApps = useMemo(
+    () => applications.filter((a) => a.status === 'pending'),
+    [applications]
+  );
+  const sortedApps = useMemo(
+    () =>
+      [...applications].sort((a, b) => {
+        if (a.status === 'pending' && b.status !== 'pending') return -1;
+        if (a.status !== 'pending' && b.status === 'pending') return 1;
+        return b.appliedAt.localeCompare(a.appliedAt) || b.id.localeCompare(a.id);
+      }),
+    [applications]
+  );
+
+  React.useEffect(() => {
+    if (openApplicationsInitially) {
+      setViewTab('applications');
+      onConsumeInitialApplications?.();
+    }
+  }, [openApplicationsInitially, onConsumeInitialApplications]);
+
   React.useEffect(() => {
     if (openCreateInitially) {
       if (canWrite) {
+        setViewTab('list');
         setEditingMember(null);
         setForm(emptyForm(defaultMonthlyDue));
         setFormError(null);
@@ -283,6 +325,132 @@ export function MembersView({
         </div>
       </div>
 
+      {/* Directory vs Pending Applications tabs */}
+      <div className="inline-flex w-full items-center gap-1 rounded-xl bg-[#E7EEEB] p-1 sm:w-auto">
+        <button
+          type="button"
+          onClick={() => setViewTab('list')}
+          className={`min-h-[40px] flex-1 rounded-lg px-4 py-1.5 text-sm font-semibold whitespace-nowrap transition-colors sm:flex-none ${
+            viewTab === 'list' ? 'bg-white text-[#11221C] shadow-xs' : 'text-[#52645D]'
+          }`}
+        >
+          সদস্য তালিকা ({toBnDigits(members.length)})
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewTab('applications')}
+          className={`min-h-[40px] flex-1 rounded-lg px-4 py-1.5 text-sm font-semibold whitespace-nowrap transition-colors sm:flex-none ${
+            viewTab === 'applications' ? 'bg-white text-[#11221C] shadow-xs' : 'text-[#52645D]'
+          }`}
+        >
+          নতুন আবেদন ({toBnDigits(pendingApps.length)})
+        </button>
+      </div>
+
+      {viewTab === 'applications' ? (
+        <div className="space-y-3.5">
+          {sortedApps.length === 0 ? (
+            <div className="rounded-2xl border border-[#DEE6E2] bg-white px-6 py-12 text-center">
+              <p className="text-base font-medium text-[#11221C]">কোনো নতুন সদস্য আবেদন নেই</p>
+              <p className="mt-1 text-sm text-[#52645D]">
+                কেউ সদস্য হিসেবে আবেদন করলে এখানে যাচাই ও অনুমোদনের জন্য দেখা যাবে।
+              </p>
+            </div>
+          ) : (
+            sortedApps.map((app) => (
+              <div
+                key={app.id}
+                className="rounded-2xl border border-[#DEE6E2] bg-white p-5"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold text-[#11221C]">{app.name}</h2>
+                    <p className="mt-0.5 text-xs text-[#52645D]">
+                      আবেদনের তারিখ: {formatDateBn(app.appliedAt)} ·{' '}
+                      <span className="font-mono tabular-nums">{app.mobile}</span>
+                    </p>
+                  </div>
+                  <span
+                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
+                      app.status === 'pending'
+                        ? 'bg-[#FCF9EE] text-[#6B5416]'
+                        : app.status === 'approved'
+                          ? 'bg-[#E9F3EF] text-[#0F5C46]'
+                          : 'bg-[#FAEEEE] text-[#9F2B2B]'
+                    }`}
+                  >
+                    {app.status === 'pending'
+                      ? 'অপেক্ষমাণ'
+                      : app.status === 'approved'
+                        ? 'অনুমোদিত'
+                        : 'প্রত্যাখ্যাত'}
+                  </span>
+                </div>
+
+                <div className="mt-3 grid grid-cols-1 gap-2 border-t border-[#E9EFEC] pt-3 text-xs text-[#3D4F49] sm:grid-cols-2">
+                  {app.fatherOrHusband && (
+                    <p>
+                      <span className="text-[#52645D]">পিতা/স্বামী:</span> {app.fatherOrHusband}
+                    </p>
+                  )}
+                  <p>
+                    <span className="text-[#52645D]">এনআইডি:</span>{' '}
+                    <span className="font-mono tabular-nums">{app.nid}</span>
+                  </p>
+                  <p className="sm:col-span-2">
+                    <span className="text-[#52645D]">ঠিকানা:</span> {app.address}
+                  </p>
+                  <p>
+                    <span className="text-[#52645D]">নমিনী:</span> {app.nomineeName}
+                    {app.nomineeRelation ? ` (${app.nomineeRelation})` : ''}
+                  </p>
+                  <p>
+                    <span className="text-[#52645D]">নমিনীর ঠিকানা:</span> {app.nomineeAddress}
+                  </p>
+                  {app.notes && (
+                    <p className="sm:col-span-2">
+                      <span className="text-[#52645D]">মন্তব্য:</span> {app.notes}
+                    </p>
+                  )}
+                  {app.rejectReason && (
+                    <p className="text-[#9F2B2B] sm:col-span-2">
+                      প্রত্যাখ্যানের কারণ: {app.rejectReason}
+                    </p>
+                  )}
+                </div>
+
+                {canWrite && app.status === 'pending' && (
+                  <div className="mt-4 flex flex-wrap items-center gap-2.5 border-t border-[#E9EFEC] pt-3.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setApproveTarget(app);
+                        setApproveDue(String(app.monthlyDueAmount || defaultMonthlyDue));
+                      }}
+                      className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#0F5C46] px-4 text-xs font-semibold text-white hover:bg-[#0B4736] sm:flex-none"
+                    >
+                      <UserCheck className="h-4 w-4" />
+                      <span>অনুমোদন ও যুক্ত করুন</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRejectTarget(app);
+                        setRejectReason('');
+                      }}
+                      className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#E5C1C1] bg-[#FAEEEE] px-4 text-xs font-semibold text-[#9F2B2B] hover:bg-[#F5E0E0]"
+                    >
+                      <UserX className="h-4 w-4" />
+                      <span>প্রত্যাখ্যান</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      ) : (
+        <>
       {/* Search & filter controls */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative flex-1 sm:max-w-md">
@@ -444,6 +612,88 @@ export function MembersView({
           </div>
         </div>
       )}
+        </>
+      )}
+
+      {/* Approve Application Sheet */}
+      <BottomSheet
+        open={Boolean(approveTarget)}
+        onClose={() => setApproveTarget(null)}
+        title="সদস্য আবেদন অনুমোদন"
+        subtitle={approveTarget?.name}
+      >
+        {approveTarget && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const due = parsePositiveNumber(approveDue) || defaultMonthlyDue;
+              onApproveApplication(approveTarget, due);
+              setApproveTarget(null);
+            }}
+            className="space-y-4"
+          >
+            <p className="text-sm text-[#3D4F49]">
+              অনুমোদন দিলে <strong>{approveTarget.name}</strong> সদস্য তালিকায় যুক্ত হবেন এবং তিনি শুধু নিজের ব্যক্তিগত তথ্য ও লেনদেন দেখতে পারবেন।
+            </p>
+            <div>
+              <label className="mb-1 block text-sm font-medium text-[#11221C]">
+                নির্ধারিত মাসিক চাঁদা (৳)
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={approveDue}
+                onChange={(e) => setApproveDue(e.target.value)}
+                className="min-h-[46px] w-full rounded-xl border border-[#D4DFDA] px-3.5 font-mono text-sm tabular-nums"
+              />
+            </div>
+            <button
+              type="submit"
+              className="min-h-[48px] w-full rounded-xl bg-[#0F5C46] text-sm font-semibold text-white hover:bg-[#0B4736]"
+            >
+              অনুমোদন সম্পন্ন করুন
+            </button>
+          </form>
+        )}
+      </BottomSheet>
+
+      {/* Reject Application Sheet */}
+      <BottomSheet
+        open={Boolean(rejectTarget)}
+        onClose={() => setRejectTarget(null)}
+        title="আবেদন প্রত্যাখ্যান"
+        subtitle={rejectTarget?.name}
+      >
+        {rejectTarget && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              onRejectApplication(rejectTarget.id, rejectReason.trim());
+              setRejectTarget(null);
+            }}
+            className="space-y-4"
+          >
+            <div>
+              <label className="mb-1 block text-sm font-medium text-[#11221C]">
+                কারণ (ঐচ্ছিক — আবেদনকারীকে দেখানো হবে)
+              </label>
+              <textarea
+                rows={3}
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="যেমন: এনআইডি নম্বর বা নমিনীর ঠিকানা অসম্পূর্ণ"
+                className="w-full rounded-xl border border-[#D4DFDA] px-3.5 py-2.5 text-sm"
+              />
+            </div>
+            <button
+              type="submit"
+              className="min-h-[48px] w-full rounded-xl bg-[#9F2B2B] text-sm font-semibold text-white hover:bg-[#842222]"
+            >
+              আবেদন প্রত্যাখ্যান করুন
+            </button>
+          </form>
+        )}
+      </BottomSheet>
 
       {/* Member Registration / Edit BottomSheet */}
       <BottomSheet

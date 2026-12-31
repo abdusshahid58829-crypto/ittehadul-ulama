@@ -17,6 +17,7 @@ import type {
   InstallmentPayment,
   LedgerEntry,
   Member,
+  MemberApplication,
   NoticeItem,
   QarzInvestment,
   RouteId,
@@ -32,13 +33,15 @@ import {
   saveAppData,
   saveSessionUserId,
 } from './lib/storage';
-import { generateId } from './lib/format';
+import { generateId, getTodayISO, normalizeDigits } from './lib/format';
+import { getPrivateMemberScope } from './lib/privacy';
 import { canWriteRole, getRoleLabel, getShortRoleLabel, isSuperAdminRole } from './lib/roles';
 import { AppLogo } from './components/AppLogo';
 import { AuthScreen } from './components/AuthScreen';
 import { BottomSheet } from './components/BottomSheet';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallBanner';
 import { HomeView } from './views/HomeView';
+import { MemberPortalView } from './views/MemberPortalView';
 import { MembersView } from './views/MembersView';
 import { ContributionsView } from './views/ContributionsView';
 import { InvestmentsView } from './views/InvestmentsView';
@@ -58,8 +61,6 @@ const NAV_ITEMS: { id: RouteId; label: string; shortLabel: string; icon: typeof 
   { id: 'contact', label: 'যোগাযোগ ও সেটিংস', shortLabel: 'যোগাযোগ', icon: PhoneCall },
 ];
 
-const DEMO_USER_ID = '__demo_guest__';
-
 export default function App() {
   const [data, setData] = useState<AppData>(() => loadAppData());
   const [sessionUserId, setSessionUserId] = useState<string | null>(() => loadSessionUserId());
@@ -67,6 +68,7 @@ export default function App() {
   const [moreOpen, setMoreOpen] = useState(false);
 
   const [openMemberCreate, setOpenMemberCreate] = useState(false);
+  const [openMemberApps, setOpenMemberApps] = useState(false);
   const [preselectedFacilityId, setPreselectedFacilityId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -75,16 +77,16 @@ export default function App() {
 
   const currentUser = useMemo(() => {
     if (!sessionUserId) return null;
-    if (sessionUserId === DEMO_USER_ID) {
-      return { id: DEMO_USER_ID, name: 'নমুনা দর্শক', role: 'member' as UserRole };
-    }
-    const found = data.users.find((u) => u.id === sessionUserId);
-    if (!found) return null;
-    return { id: found.id, name: found.name, role: found.role };
+    return data.users.find((u) => u.id === sessionUserId) ?? null;
   }, [sessionUserId, data.users]);
 
   const canWrite = currentUser ? canWriteRole(currentUser.role) : false;
   const isSuperAdmin = currentUser ? isSuperAdminRole(currentUser.role) : false;
+
+  const pendingApplicationsCount = useMemo(
+    () => data.applications.filter((a) => a.status === 'pending').length,
+    [data.applications]
+  );
 
   const navigate = useCallback((next: RouteId) => {
     setRoute(next);
@@ -92,18 +94,20 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  const handleAuthenticated = (user: UserAccount, isNewUser: boolean) => {
+  const handleAuthenticated = (
+    user: UserAccount,
+    isNewUser: boolean,
+    application?: MemberApplication
+  ) => {
     if (isNewUser) {
-      setData((prev) => ({ ...prev, users: [...prev.users, user] }));
+      setData((prev) => ({
+        ...prev,
+        users: [...prev.users, user],
+        applications: application ? [application, ...prev.applications] : prev.applications,
+      }));
     }
     setSessionUserId(user.id);
     saveSessionUserId(user.id);
-    setRoute('home');
-  };
-
-  const handleDemoEnter = () => {
-    setSessionUserId(DEMO_USER_ID);
-    saveSessionUserId(DEMO_USER_ID);
     setRoute('home');
   };
 
@@ -113,14 +117,98 @@ export default function App() {
     setMoreOpen(false);
   };
 
+  const handleSubmitMemberApplication = (application: MemberApplication) => {
+    if (!currentUser) return;
+    const safeApp: MemberApplication = {
+      ...application,
+      userId: currentUser.id,
+      status: 'pending',
+      linkedMemberId: undefined,
+      reviewedAt: undefined,
+      reviewedBy: undefined,
+      rejectReason: undefined,
+    };
+    setData((prev) => ({
+      ...prev,
+      applications: [safeApp, ...prev.applications],
+    }));
+  };
+
+  const handleApproveApplication = (app: MemberApplication, monthlyDueAmount: number) => {
+    if (!canWrite) return;
+    setData((prev) => {
+      const memberId = generateId('mem');
+      const memberNo = `AM-${String(prev.members.length + 1).padStart(3, '0')}`;
+      const newMember: Member = {
+        id: memberId,
+        memberNo,
+        name: app.name,
+        fatherOrHusband: app.fatherOrHusband,
+        address: app.address,
+        nomineeName: app.nomineeName,
+        nomineeRelation: app.nomineeRelation,
+        nomineeAddress: app.nomineeAddress,
+        nid: app.nid,
+        mobile: app.mobile,
+        monthlyDueAmount,
+        joinDate: getTodayISO(),
+        status: 'active',
+        notes: app.notes,
+      };
+      return {
+        ...prev,
+        members: [newMember, ...prev.members],
+        applications: prev.applications.map((a) =>
+          a.id === app.id
+            ? {
+                ...a,
+                status: 'approved',
+                monthlyDueAmount,
+                reviewedAt: getTodayISO(),
+                reviewedBy: currentUser?.name ?? 'অ্যাডমিন',
+                linkedMemberId: memberId,
+              }
+            : a
+        ),
+        users: prev.users.map((u) =>
+          u.id === app.userId ? { ...u, linkedMemberId: memberId } : u
+        ),
+      };
+    });
+  };
+
+  const handleRejectApplication = (appId: string, reason: string) => {
+    if (!canWrite) return;
+    setData((prev) => ({
+      ...prev,
+      applications: prev.applications.map((a) =>
+        a.id === appId
+          ? {
+              ...a,
+              status: 'rejected',
+              rejectReason: reason || undefined,
+              reviewedAt: getTodayISO(),
+              reviewedBy: currentUser?.name ?? 'অ্যাডমিন',
+            }
+          : a
+      ),
+    }));
+  };
+
   // --- Member CRUD ---
   const handleSaveMember = (member: Member, isNew: boolean) => {
     if (!canWrite) return;
+    const cleanPhone = normalizeDigits(member.mobile);
     setData((prev) => ({
       ...prev,
       members: isNew
         ? [member, ...prev.members]
         : prev.members.map((m) => (m.id === member.id ? member : m)),
+      users: prev.users.map((u) =>
+        !u.linkedMemberId && normalizeDigits(u.phone) === cleanPhone
+          ? { ...u, linkedMemberId: member.id }
+          : u
+      ),
     }));
   };
 
@@ -342,12 +430,35 @@ export default function App() {
         <AuthScreen
           societyName={data.society.name}
           tagline={data.society.tagline}
+          defaultMonthlyDue={data.society.defaultMonthlyDue}
           users={data.users}
           onAuthenticated={handleAuthenticated}
-          onDemoEnter={handleDemoEnter}
         />
         <OfflineIndicator />
       </>
+    );
+  }
+
+  // Strict privacy isolation: regular members only enter their personal portal
+  // with data pre-filtered strictly to their own linked member record.
+  if (!canWrite) {
+    const scope = getPrivateMemberScope(
+      currentUser,
+      data.members,
+      data.applications,
+      data.contributions,
+      data.facilities,
+      data.installments
+    );
+    return (
+      <MemberPortalView
+        user={currentUser}
+        scope={scope}
+        society={data.society}
+        notices={data.notices}
+        onSubmitApplication={handleSubmitMemberApplication}
+        onLogout={handleLogout}
+      />
     );
   }
 
@@ -435,10 +546,15 @@ export default function App() {
               data={data}
               currentUserName={currentUser.name}
               canWrite={canWrite}
+              pendingApplicationsCount={pendingApplicationsCount}
               onNavigate={navigate}
               onQuickAddMember={() => {
                 if (!canWrite) return;
                 setOpenMemberCreate(true);
+                navigate('members');
+              }}
+              onReviewApplications={() => {
+                setOpenMemberApps(true);
                 navigate('members');
               }}
             />
@@ -447,12 +563,17 @@ export default function App() {
           {route === 'members' && (
             <MembersView
               members={data.members}
+              applications={data.applications}
               defaultMonthlyDue={data.society.defaultMonthlyDue}
               canWrite={canWrite}
               openCreateInitially={openMemberCreate}
+              openApplicationsInitially={openMemberApps}
               onConsumeInitialCreate={() => setOpenMemberCreate(false)}
+              onConsumeInitialApplications={() => setOpenMemberApps(false)}
               onSaveMember={handleSaveMember}
               onDeleteMember={handleDeleteMember}
+              onApproveApplication={handleApproveApplication}
+              onRejectApplication={handleRejectApplication}
             />
           )}
 

@@ -16,16 +16,20 @@ interface HomeViewProps {
   data: AppData;
   currentUserName: string;
   canWrite: boolean;
+  pendingApplicationsCount: number;
   onNavigate: (route: RouteId) => void;
   onQuickAddMember: () => void;
+  onReviewApplications: () => void;
 }
 
 export function HomeView({
   data,
   currentUserName,
   canWrite,
+  pendingApplicationsCount,
   onNavigate,
   onQuickAddMember,
+  onReviewApplications,
 }: HomeViewProps) {
   const currentMonth = getCurrentMonthISO();
 
@@ -113,6 +117,24 @@ export function HomeView({
           )}
         </div>
       </section>
+
+      {canWrite && pendingApplicationsCount > 0 && (
+        <button
+          type="button"
+          onClick={onReviewApplications}
+          className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[#E6DFC5] bg-[#FCF9EE] px-5 py-4 text-left transition-colors hover:bg-[#F7F1DA]"
+        >
+          <div>
+            <p className="text-sm font-bold text-[#6B5416]">
+              {toBnDigits(pendingApplicationsCount)} টি নতুন সদস্য আবেদন অনুমোদনের অপেক্ষায়
+            </p>
+            <p className="mt-0.5 text-xs text-[#7D6320]">
+              তথ্য যাচাই করে সদস্য তালিকায় যুক্ত করতে ট্যাপ করুন
+            </p>
+          </div>
+          <ArrowRight className="h-5 w-5 shrink-0 text-[#6B5416]" />
+        </button>
+      )}
 
       {/* 4-column Key Metrics Row */}
       <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
