@@ -116,17 +116,18 @@ export function ContactView({
         {/* Left: Office Hero + Contact details */}
         <section className="overflow-hidden rounded-2xl border border-[#DEE6E2] bg-white lg:col-span-7">
           {!bannerFailed && (
-            <div className="relative h-48 w-full bg-[#0F5C46] sm:h-56">
-              <img
-                src="/src/assets/images/society_contact_banner_1798641125832.jpg"
-                alt="সমিতির কার্যালয়"
-                referrerPolicy="no-referrer"
-                onError={() => setBannerFailed(true)}
-                className="h-full w-full object-cover object-center"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#0A3025]/85 via-[#0A3025]/25 to-transparent" />
-              <div className="absolute bottom-4 left-5 right-5 text-white">
-                <h2 className="text-xl font-bold">{society.name}</h2>
+            <div className="bg-[#063A2B]">
+              <div className="relative aspect-[16/9] max-h-64 w-full overflow-hidden">
+                <img
+                  src="/src/assets/images/quran_logo_banner_1798707102626.jpg"
+                  alt="ইত্তেহাদুল ওলামা ফাউন্ডেশন — পবিত্র কুরআন লোগো"
+                  referrerPolicy="no-referrer"
+                  onError={() => setBannerFailed(true)}
+                  className="h-full w-full object-contain object-center"
+                />
+              </div>
+              <div className="border-t border-white/10 bg-[#084433] px-5 py-3.5 text-white">
+                <h2 className="text-lg font-bold sm:text-xl">{society.name}</h2>
                 {society.registrationNo && (
                   <p className="mt-0.5 text-xs text-white/85">নিবন্ধন নং: {society.registrationNo}</p>
                 )}
