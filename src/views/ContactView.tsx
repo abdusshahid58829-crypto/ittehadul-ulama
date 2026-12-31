@@ -1,0 +1,411 @@
+import React, { useRef, useState } from 'react';
+import {
+  Clock,
+  Download,
+  Edit3,
+  LogOut,
+  Mail,
+  MapPin,
+  Phone,
+  RotateCcw,
+  Upload,
+} from 'lucide-react';
+import type { AppData, SocietyProfile } from '../types';
+import { exportBackupJSON } from '../lib/storage';
+import { BottomSheet } from '../components/BottomSheet';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { PWAInstallButton } from '../components/PWAInstallBanner';
+
+interface ContactViewProps {
+  data: AppData;
+  currentUserName: string;
+  onUpdateSociety: (profile: SocietyProfile) => void;
+  onImportBackup: (imported: AppData) => void;
+  onResetSampleData: () => void;
+  onLogout: () => void;
+}
+
+export function ContactView({
+  data,
+  currentUserName,
+  onUpdateSociety,
+  onImportBackup,
+  onResetSampleData,
+  onLogout,
+}: ContactViewProps) {
+  const { society } = data;
+  const [bannerFailed, setBannerFailed] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [draft, setDraft] = useState<SocietyProfile>(society);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [resetConfirm, setResetConfirm] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const openEdit = () => {
+    setDraft(JSON.parse(JSON.stringify(society)) as SocietyProfile);
+    setEditOpen(true);
+  };
+
+  const handleSaveProfile = (e: React.FormEvent) => {
+    e.preventDefault();
+    onUpdateSociety(draft);
+    setEditOpen(false);
+    setFeedback('সমিতির যোগাযোগ ও তথ্য সফলভাবে হালনাগাদ হয়েছে।');
+    setTimeout(() => setFeedback(null), 3000);
+  };
+
+  const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        const candidate = parsed?.data ?? parsed;
+        if (!Array.isArray(candidate?.members) || !Array.isArray(candidate?.ledger)) {
+          setFeedback('সঠিক ব্যাকআপ JSON ফাইল নির্বাচন করুন।');
+          return;
+        }
+        onImportBackup({
+          ...data,
+          ...candidate,
+          users: data.users, // Keep existing device accounts intact
+        });
+        setFeedback('ব্যাকআপ থেকে সকল তথ্য সফলভাবে পুনরুদ্ধার করা হয়েছে।');
+      } catch {
+        setFeedback('ফাইলটি পড়া যায়নি। অনুগ্রহ করে সঠিক ব্যাকআপ ফাইল দিন।');
+      }
+      e.target.value = '';
+    };
+    reader.readAsText(file);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-xl font-bold text-[#11221C] sm:text-2xl">যোগাযোগ ও সেটিংস</h1>
+          <p className="mt-0.5 text-sm text-[#52645D]">
+            কার্যনির্বাহী কমিটি, অফিস ঠিকানা, পেমেন্ট নম্বর ও ডেটা ব্যাকআপ
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={openEdit}
+          className="inline-flex min-h-[44px] items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-[#DEE6E2] bg-white px-4 py-2 text-sm font-semibold text-[#11221C] hover:bg-[#EEF3F1]"
+        >
+          <Edit3 className="h-4 w-4" />
+          <span>তথ্য সম্পাদনা</span>
+        </button>
+      </div>
+
+      {feedback && (
+        <div
+          role="status"
+          className="rounded-xl border border-[#C6DFD5] bg-[#E9F3EF] px-4 py-3 text-sm font-medium text-[#0F5C46]"
+        >
+          {feedback}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* Left: Office Hero + Contact details */}
+        <section className="overflow-hidden rounded-2xl border border-[#DEE6E2] bg-white lg:col-span-7">
+          {!bannerFailed && (
+            <div className="relative h-48 w-full bg-[#0F5C46] sm:h-56">
+              <img
+                src="/src/assets/images/society_contact_banner_1798641125832.jpg"
+                alt="সমিতির কার্যালয়"
+                referrerPolicy="no-referrer"
+                onError={() => setBannerFailed(true)}
+                className="h-full w-full object-cover object-center"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0A3025]/85 via-[#0A3025]/25 to-transparent" />
+              <div className="absolute bottom-4 left-5 right-5 text-white">
+                <h2 className="text-xl font-bold">{society.name}</h2>
+                <p className="mt-0.5 text-xs text-white/85">নিবন্ধন নং: {society.registrationNo}</p>
+              </div>
+            </div>
+          )}
+
+          <div className="divide-y divide-[#E9EFEC] p-5 text-sm">
+            <div className="flex items-start gap-3 pb-3.5">
+              <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#0F5C46]" />
+              <div>
+                <p className="text-xs text-[#52645D]">কার্যালয়ের ঠিকানা</p>
+                <p className="mt-0.5 font-medium text-[#11221C]">{society.address}</p>
+              </div>
+            </div>
+            <div className="flex items-start gap-3 py-3.5">
+              <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#0F5C46]" />
+              <div>
+                <p className="text-xs text-[#52645D]">সাক্ষাৎ ও অফিস সময়</p>
+                <p className="mt-0.5 font-medium text-[#11221C]">{society.officeHours}</p>
+              </div>
+            </div>
+            <div className="flex items-start gap-3 py-3.5">
+              <Phone className="mt-0.5 h-4 w-4 shrink-0 text-[#0F5C46]" />
+              <div>
+                <p className="text-xs text-[#52645D]">হেল্পলাইন</p>
+                <a
+                  href={`tel:${society.helplinePhone}`}
+                  className="mt-0.5 inline-block font-mono font-semibold text-[#0F5C46] hover:underline"
+                >
+                  {society.helplinePhone}
+                </a>
+              </div>
+            </div>
+            <div className="flex items-start gap-3 py-3.5">
+              <Mail className="mt-0.5 h-4 w-4 shrink-0 text-[#0F5C46]" />
+              <div>
+                <p className="text-xs text-[#52645D]">ইমেইল</p>
+                <a
+                  href={`mailto:${society.email}`}
+                  className="mt-0.5 inline-block font-medium text-[#0F5C46] hover:underline"
+                >
+                  {society.email}
+                </a>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3 pt-3.5">
+              <div>
+                <p className="text-xs text-[#52645D]">বিকাশ নম্বর</p>
+                <p className="mt-0.5 font-mono font-semibold text-[#11221C] tabular-nums">
+                  {society.bkashNumber}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-[#52645D]">নগদ নম্বর</p>
+                <p className="mt-0.5 font-mono font-semibold text-[#11221C] tabular-nums">
+                  {society.nagadNumber}
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Right: Committee + Backup + App Install + Logout */}
+        <div className="space-y-5 lg:col-span-5">
+          <section className="rounded-2xl border border-[#DEE6E2] bg-white p-5">
+            <h2 className="mb-3 text-base font-semibold text-[#11221C]">কার্যনির্বাহী কমিটি</h2>
+            <div className="divide-y divide-[#E9EFEC]">
+              {society.committee.map((person, idx) => (
+                <div key={idx} className="flex items-center justify-between gap-3 py-3">
+                  <div>
+                    <p className="text-sm font-semibold text-[#11221C]">{person.name}</p>
+                    <p className="text-xs text-[#52645D]">{person.role}</p>
+                  </div>
+                  <a
+                    href={`tel:${person.phone}`}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#E9F3EF] px-3 py-1.5 font-mono text-xs font-semibold text-[#0F5C46] hover:bg-[#DCEBE5]"
+                  >
+                    <Phone className="h-3.5 w-3.5" />
+                    <span>{person.phone}</span>
+                  </a>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="space-y-3 rounded-2xl border border-[#DEE6E2] bg-white p-5">
+            <div>
+              <h2 className="text-base font-semibold text-[#11221C]">ডেটা ব্যাকআপ ও অ্যাপ</h2>
+              <p className="mt-0.5 text-xs text-[#52645D]">
+                বর্তমান ব্যবহারকারী: {currentUserName}
+              </p>
+            </div>
+
+            <PWAInstallButton />
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  exportBackupJSON(data);
+                  setFeedback('ব্যাকআপ ফাইল ডাউনলোড হয়েছে।');
+                }}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#DEE6E2] px-3 text-xs font-semibold text-[#11221C] hover:bg-[#EEF3F1]"
+              >
+                <Download className="h-4 w-4 shrink-0" />
+                <span>ব্যাকআপ নিন</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#DEE6E2] px-3 text-xs font-semibold text-[#11221C] hover:bg-[#EEF3F1]"
+              >
+                <Upload className="h-4 w-4 shrink-0" />
+                <span>রিস্টোর করুন</span>
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="application/json"
+                onChange={handleImportFile}
+                className="hidden"
+              />
+            </div>
+
+            <div className="flex items-center gap-2.5 border-t border-[#E9EFEC] pt-3">
+              <button
+                type="button"
+                onClick={() => setResetConfirm(true)}
+                className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#DEE6E2] px-3 text-xs font-medium text-[#52645D] hover:bg-[#EEF3F1]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>নমুনা ডেটা</span>
+              </button>
+              <button
+                type="button"
+                onClick={onLogout}
+                className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#E5C1C1] px-3 text-xs font-semibold text-[#9F2B2B] hover:bg-[#FAEEEE]"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span>লগআউট</span>
+              </button>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      {/* Edit Society Profile Sheet */}
+      <BottomSheet
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        title="সমিতির তথ্য ও যোগাযোগ সম্পাদনা"
+      >
+        <form onSubmit={handleSaveProfile} className="space-y-3.5">
+          <div>
+            <label className="mb-1 block text-sm font-medium">সমিতির নাম</label>
+            <input
+              type="text"
+              value={draft.name}
+              onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+              className="min-h-[44px] w-full rounded-xl border border-[#D4DFDA] px-3.5 text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-sm font-medium">ঠিকানা</label>
+            <input
+              type="text"
+              value={draft.address}
+              onChange={(e) => setDraft({ ...draft, address: e.target.value })}
+              className="min-h-[44px] w-full rounded-xl border border-[#D4DFDA] px-3.5 text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-sm font-medium">হেল্পলাইন</label>
+              <input
+                type="tel"
+                value={draft.helplinePhone}
+                onChange={(e) => setDraft({ ...draft, helplinePhone: e.target.value })}
+                className="min-h-[44px] w-full rounded-xl border border-[#D4DFDA] px-3 font-mono text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium">ইমেইল</label>
+              <input
+                type="email"
+                value={draft.email}
+                onChange={(e) => setDraft({ ...draft, email: e.target.value })}
+                className="min-h-[44px] w-full rounded-xl border border-[#D4DFDA] px-3 text-sm"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-sm font-medium">বিকাশ নম্বর</label>
+              <input
+                type="tel"
+                value={draft.bkashNumber}
+                onChange={(e) => setDraft({ ...draft, bkashNumber: e.target.value })}
+                className="min-h-[44px] w-full rounded-xl border border-[#D4DFDA] px-3 font-mono text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium">নগদ নম্বর</label>
+              <input
+                type="tel"
+                value={draft.nagadNumber}
+                onChange={(e) => setDraft({ ...draft, nagadNumber: e.target.value })}
+                className="min-h-[44px] w-full rounded-xl border border-[#D4DFDA] px-3 font-mono text-sm"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block text-sm font-medium">অফিস সময়</label>
+            <input
+              type="text"
+              value={draft.officeHours}
+              onChange={(e) => setDraft({ ...draft, officeHours: e.target.value })}
+              className="min-h-[44px] w-full rounded-xl border border-[#D4DFDA] px-3.5 text-sm"
+            />
+          </div>
+          <div className="border-t border-[#E9EFEC] pt-3">
+            <p className="mb-2 text-sm font-semibold">কমিটির যোগাযোগ</p>
+            <div className="space-y-2.5">
+              {draft.committee.map((p, idx) => (
+                <div key={idx} className="grid grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    value={p.role}
+                    onChange={(e) => {
+                      const next = [...draft.committee];
+                      next[idx] = { ...p, role: e.target.value };
+                      setDraft({ ...draft, committee: next });
+                    }}
+                    placeholder="পদবি"
+                    className="min-h-[42px] rounded-lg border border-[#D4DFDA] px-2.5 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={p.name}
+                    onChange={(e) => {
+                      const next = [...draft.committee];
+                      next[idx] = { ...p, name: e.target.value };
+                      setDraft({ ...draft, committee: next });
+                    }}
+                    placeholder="নাম"
+                    className="min-h-[42px] rounded-lg border border-[#D4DFDA] px-2.5 text-xs"
+                  />
+                  <input
+                    type="tel"
+                    value={p.phone}
+                    onChange={(e) => {
+                      const next = [...draft.committee];
+                      next[idx] = { ...p, phone: e.target.value };
+                      setDraft({ ...draft, committee: next });
+                    }}
+                    placeholder="মোবাইল"
+                    className="min-h-[42px] rounded-lg border border-[#D4DFDA] px-2.5 font-mono text-xs"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+          <button
+            type="submit"
+            className="min-h-[48px] w-full rounded-xl bg-[#0F5C46] px-4 text-sm font-semibold text-white hover:bg-[#0B4736]"
+          >
+            পরিবর্তন সংরক্ষণ করুন
+          </button>
+        </form>
+      </BottomSheet>
+
+      <ConfirmDialog
+        open={resetConfirm}
+        title="নমুনা ডেটা রিসেট"
+        message="এটি বর্তমান সকল সদস্য ও হিসাবের পরিবর্তে প্রাথমিক নমুনা ডেটা ফিরিয়ে আনবে। আগে চাইলে ব্যাকআপ নিয়ে নিতে পারেন।"
+        confirmLabel="রিসেট করুন"
+        destructive
+        onCancel={() => setResetConfirm(false)}
+        onConfirm={() => {
+          onResetSampleData();
+          setResetConfirm(false);
+          setFeedback('প্রাথমিক নমুনা ডেটা পুনরায় লোড হয়েছে।');
+        }}
+      />
+    </div>
+  );
+}
