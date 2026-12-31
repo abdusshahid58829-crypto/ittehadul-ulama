@@ -22,6 +22,7 @@ import type {
   RouteId,
   SocietyProfile,
   UserAccount,
+  UserRole,
 } from './types';
 import {
   clearAllAppData,
@@ -32,6 +33,7 @@ import {
   saveSessionUserId,
 } from './lib/storage';
 import { generateId } from './lib/format';
+import { canWriteRole, getRoleLabel, getShortRoleLabel, isSuperAdminRole } from './lib/roles';
 import { AppLogo } from './components/AppLogo';
 import { AuthScreen } from './components/AuthScreen';
 import { BottomSheet } from './components/BottomSheet';
@@ -74,12 +76,15 @@ export default function App() {
   const currentUser = useMemo(() => {
     if (!sessionUserId) return null;
     if (sessionUserId === DEMO_USER_ID) {
-      return { name: 'সমিতি পরিচালক (নমুনা)', role: 'admin' as const };
+      return { id: DEMO_USER_ID, name: 'নমুনা দর্শক', role: 'member' as UserRole };
     }
     const found = data.users.find((u) => u.id === sessionUserId);
     if (!found) return null;
-    return { name: found.name, role: found.role };
+    return { id: found.id, name: found.name, role: found.role };
   }, [sessionUserId, data.users]);
+
+  const canWrite = currentUser ? canWriteRole(currentUser.role) : false;
+  const isSuperAdmin = currentUser ? isSuperAdminRole(currentUser.role) : false;
 
   const navigate = useCallback((next: RouteId) => {
     setRoute(next);
@@ -110,6 +115,7 @@ export default function App() {
 
   // --- Member CRUD ---
   const handleSaveMember = (member: Member, isNew: boolean) => {
+    if (!canWrite) return;
     setData((prev) => ({
       ...prev,
       members: isNew
@@ -119,6 +125,7 @@ export default function App() {
   };
 
   const handleDeleteMember = (memberId: string) => {
+    if (!canWrite) return;
     setData((prev) => ({
       ...prev,
       members: prev.members.filter((m) => m.id !== memberId),
@@ -127,6 +134,7 @@ export default function App() {
 
   // --- Contributions + Ledger sync ---
   const handleAddContribution = (entry: Contribution) => {
+    if (!canWrite) return;
     const ledgerRow: LedgerEntry = {
       id: generateId('led'),
       type: 'income',
@@ -145,6 +153,7 @@ export default function App() {
   };
 
   const handleDeleteContribution = (id: string) => {
+    if (!canWrite) return;
     setData((prev) => ({
       ...prev,
       contributions: prev.contributions.filter((c) => c.id !== id),
@@ -154,6 +163,7 @@ export default function App() {
 
   // --- Qarz-e-Hasana & Investment + Ledger sync ---
   const handleAddFacility = (facility: QarzInvestment) => {
+    if (!canWrite) return;
     const ledgerRow: LedgerEntry = {
       id: generateId('led'),
       type: 'expense',
@@ -172,6 +182,7 @@ export default function App() {
   };
 
   const handleDeleteFacility = (id: string) => {
+    if (!canWrite) return;
     setData((prev) => {
       const linkedInsIds = new Set(
         prev.installments.filter((i) => i.facilityId === id).map((i) => i.id)
@@ -187,6 +198,7 @@ export default function App() {
 
   // --- Installments + Facility progress + Ledger sync ---
   const handleRecordInstallment = (payment: InstallmentPayment) => {
+    if (!canWrite) return;
     const ledgerRow: LedgerEntry = {
       id: generateId('led'),
       type: 'income',
@@ -217,6 +229,7 @@ export default function App() {
   };
 
   const handleDeleteInstallment = (id: string) => {
+    if (!canWrite) return;
     setData((prev) => {
       const target = prev.installments.find((i) => i.id === id);
       if (!target) return prev;
@@ -241,15 +254,18 @@ export default function App() {
 
   // --- Ledger manual entries ---
   const handleAddLedger = (entry: LedgerEntry) => {
+    if (!canWrite) return;
     setData((prev) => ({ ...prev, ledger: [entry, ...prev.ledger] }));
   };
 
   const handleDeleteLedger = (id: string) => {
+    if (!canWrite) return;
     setData((prev) => ({ ...prev, ledger: prev.ledger.filter((l) => l.id !== id) }));
   };
 
   // --- Notices ---
   const handleSaveNotice = (notice: NoticeItem, isNew: boolean) => {
+    if (!canWrite) return;
     setData((prev) => ({
       ...prev,
       notices: isNew
@@ -259,25 +275,65 @@ export default function App() {
   };
 
   const handleDeleteNotice = (id: string) => {
+    if (!canWrite) return;
     setData((prev) => ({ ...prev, notices: prev.notices.filter((n) => n.id !== id) }));
   };
 
-  // --- Society Settings / Backup ---
+  // --- Society Settings / Backup / Super Admin Controls ---
   const handleUpdateSociety = (society: SocietyProfile) => {
+    if (!canWrite) return;
     setData((prev) => ({ ...prev, society }));
   };
 
   const handleImportBackup = (imported: AppData) => {
+    if (!isSuperAdmin) return;
     setData(imported);
   };
 
   const handleResetSample = () => {
+    if (!isSuperAdmin) return;
     const fresh = resetToSampleData();
     setData((prev) => ({ ...fresh, users: prev.users }));
   };
 
   const handleClearAll = () => {
+    if (!isSuperAdmin) return;
     setData((prev) => clearAllAppData(prev));
+  };
+
+  const handleAddUser = (user: UserAccount) => {
+    if (!isSuperAdmin) return;
+    setData((prev) => ({ ...prev, users: [...prev.users, user] }));
+  };
+
+  const handleUpdateUserRole = (userId: string, role: UserRole) => {
+    if (!isSuperAdmin || userId === currentUser?.id) return;
+    setData((prev) => {
+      const target = prev.users.find((u) => u.id === userId);
+      if (!target) return prev;
+      const superCount = prev.users.filter((u) => u.role === 'super_admin').length;
+      if (target.role === 'super_admin' && role !== 'super_admin' && superCount <= 1) {
+        return prev;
+      }
+      return {
+        ...prev,
+        users: prev.users.map((u) => (u.id === userId ? { ...u, role } : u)),
+      };
+    });
+  };
+
+  const handleDeleteUser = (userId: string) => {
+    if (!isSuperAdmin || userId === currentUser?.id) return;
+    setData((prev) => {
+      const target = prev.users.find((u) => u.id === userId);
+      if (!target) return prev;
+      const superCount = prev.users.filter((u) => u.role === 'super_admin').length;
+      if (target.role === 'super_admin' && superCount <= 1) return prev;
+      return {
+        ...prev,
+        users: prev.users.filter((u) => u.id !== userId),
+      };
+    });
   };
 
   if (!currentUser) {
@@ -306,7 +362,9 @@ export default function App() {
           <AppLogo size={38} />
           <div className="min-w-0">
             <p className="truncate text-[15px] font-bold text-[#11221C]">{data.society.name}</p>
-            <p className="truncate text-[11px] text-[#52645D]">{currentUser.name}</p>
+            <p className="truncate text-[11px] text-[#52645D]">
+              {currentUser.name} · {getShortRoleLabel(currentUser.role)}
+            </p>
           </div>
         </div>
 
@@ -363,12 +421,23 @@ export default function App() {
 
         {/* Scrollable Workspace Content */}
         <main className="mx-auto w-full max-w-6xl px-4 py-5 pb-24 sm:px-6 lg:px-8 lg:py-8 lg:pb-10">
+          {!canWrite && (
+            <div
+              role="note"
+              className="mb-4 rounded-xl border border-[#E6DFC5] bg-[#FCF9EE] px-4 py-2.5 text-xs leading-relaxed text-[#6B5416]"
+            >
+              আপনি <strong>সদস্য</strong> হিসেবে যুক্ত আছেন — সকল তথ্য শুধু দেখতে পারবেন। নতুন তথ্য লেখা বা পরিবর্তনের অনুমতি কেবল <strong>অ্যাডমিন ও সুপার অ্যাডমিনের</strong>।
+            </div>
+          )}
+
           {route === 'home' && (
             <HomeView
               data={data}
               currentUserName={currentUser.name}
+              canWrite={canWrite}
               onNavigate={navigate}
               onQuickAddMember={() => {
+                if (!canWrite) return;
                 setOpenMemberCreate(true);
                 navigate('members');
               }}
@@ -379,6 +448,7 @@ export default function App() {
             <MembersView
               members={data.members}
               defaultMonthlyDue={data.society.defaultMonthlyDue}
+              canWrite={canWrite}
               openCreateInitially={openMemberCreate}
               onConsumeInitialCreate={() => setOpenMemberCreate(false)}
               onSaveMember={handleSaveMember}
@@ -391,6 +461,7 @@ export default function App() {
               societyName={data.society.name}
               members={data.members}
               contributions={data.contributions}
+              canWrite={canWrite}
               onAddContribution={handleAddContribution}
               onDeleteContribution={handleDeleteContribution}
             />
@@ -400,9 +471,11 @@ export default function App() {
             <InvestmentsView
               members={data.members}
               facilities={data.facilities}
+              canWrite={canWrite}
               onAddFacility={handleAddFacility}
               onDeleteFacility={handleDeleteFacility}
               onJumpToInstallment={(facId) => {
+                if (!canWrite) return;
                 setPreselectedFacilityId(facId);
                 navigate('installments');
               }}
@@ -414,6 +487,7 @@ export default function App() {
               societyName={data.society.name}
               facilities={data.facilities}
               installments={data.installments}
+              canWrite={canWrite}
               preselectedFacilityId={preselectedFacilityId}
               onConsumePreselect={() => setPreselectedFacilityId(null)}
               onRecordInstallment={handleRecordInstallment}
@@ -424,6 +498,7 @@ export default function App() {
           {route === 'ledger' && (
             <LedgerView
               ledger={data.ledger}
+              canWrite={canWrite}
               onAddEntry={handleAddLedger}
               onDeleteEntry={handleDeleteLedger}
             />
@@ -434,6 +509,7 @@ export default function App() {
               societyName={data.society.name}
               notices={data.notices}
               defaultAuthor={currentUser.name}
+              canWrite={canWrite}
               onSaveNotice={handleSaveNotice}
               onDeleteNotice={handleDeleteNotice}
             />
@@ -442,11 +518,18 @@ export default function App() {
           {route === 'contact' && (
             <ContactView
               data={data}
+              currentUserId={currentUser.id}
               currentUserName={currentUser.name}
+              currentUserRole={currentUser.role}
+              canWrite={canWrite}
+              isSuperAdmin={isSuperAdmin}
               onUpdateSociety={handleUpdateSociety}
               onImportBackup={handleImportBackup}
               onResetSampleData={handleResetSample}
               onClearAllData={handleClearAll}
+              onAddUser={handleAddUser}
+              onUpdateUserRole={handleUpdateUserRole}
+              onDeleteUser={handleDeleteUser}
               onLogout={handleLogout}
             />
           )}
@@ -499,7 +582,7 @@ export default function App() {
         open={moreOpen}
         onClose={() => setMoreOpen(false)}
         title="আরও সেবা ও মেনু"
-        subtitle={currentUser.name}
+        subtitle={`${currentUser.name} · ${getRoleLabel(currentUser.role)}`}
       >
         <div className="divide-y divide-[#E9EFEC]">
           {NAV_ITEMS.filter((item) =>

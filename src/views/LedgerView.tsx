@@ -13,6 +13,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 
 interface LedgerViewProps {
   ledger: LedgerEntry[];
+  canWrite: boolean;
   onAddEntry: (entry: LedgerEntry) => void;
   onDeleteEntry: (id: string) => void;
 }
@@ -35,7 +36,7 @@ const EXPENSE_CATEGORIES = [
   'অন্যান্য ব্যয়',
 ];
 
-export function LedgerView({ ledger, onAddEntry, onDeleteEntry }: LedgerViewProps) {
+export function LedgerView({ ledger, canWrite, onAddEntry, onDeleteEntry }: LedgerViewProps) {
   const [filterType, setFilterType] = useState<'all' | LedgerEntryType>('all');
   const [monthFilter, setMonthFilter] = useState('');
 
@@ -79,6 +80,7 @@ export function LedgerView({ ledger, onAddEntry, onDeleteEntry }: LedgerViewProp
   const maxBar = Math.max(1, totalIncome, totalExpense);
 
   const openCreate = (presetType: LedgerEntryType) => {
+    if (!canWrite) return;
     setType(presetType);
     setCategory(presetType === 'income' ? INCOME_CATEGORIES[5] : EXPENSE_CATEGORIES[2]);
     setTitle('');
@@ -91,6 +93,7 @@ export function LedgerView({ ledger, onAddEntry, onDeleteEntry }: LedgerViewProp
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canWrite) return;
     setFormError(null);
     const num = parsePositiveNumber(amount);
     if (!title.trim()) return setFormError('বিবরণ লিখুন।');
@@ -150,22 +153,26 @@ export function LedgerView({ ledger, onAddEntry, onDeleteEntry }: LedgerViewProp
             <Download className="h-4 w-4" />
             <span>CSV</span>
           </button>
-          <button
-            type="button"
-            onClick={() => openCreate('income')}
-            className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#DEE6E2] bg-white px-3.5 py-2 text-sm font-semibold text-[#0F5C46] hover:bg-[#E9F3EF]"
-          >
-            <Plus className="h-4 w-4" />
-            <span>আয়</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => openCreate('expense')}
-            className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#0F5C46] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B4736]"
-          >
-            <Plus className="h-4 w-4" />
-            <span>ব্যয়</span>
-          </button>
+          {canWrite && (
+            <>
+              <button
+                type="button"
+                onClick={() => openCreate('income')}
+                className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#DEE6E2] bg-white px-3.5 py-2 text-sm font-semibold text-[#0F5C46] hover:bg-[#E9F3EF]"
+              >
+                <Plus className="h-4 w-4" />
+                <span>আয়</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openCreate('expense')}
+                className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#0F5C46] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B4736]"
+              >
+                <Plus className="h-4 w-4" />
+                <span>ব্যয়</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -295,14 +302,16 @@ export function LedgerView({ ledger, onAddEntry, onDeleteEntry }: LedgerViewProp
                   >
                     {entry.type === 'income' ? '+' : '−'} {formatBDT(entry.amount)}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteTarget(entry)}
-                    aria-label="মুছে ফেলুন"
-                    className="flex h-9 w-9 items-center justify-center rounded-lg text-[#6B7E77] hover:bg-[#FAEEEE] hover:text-[#9F2B2B]"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  {canWrite && (
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(entry)}
+                      aria-label="মুছে ফেলুন"
+                      className="flex h-9 w-9 items-center justify-center rounded-lg text-[#6B7E77] hover:bg-[#FAEEEE] hover:text-[#9F2B2B]"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))}

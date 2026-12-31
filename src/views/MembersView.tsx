@@ -26,6 +26,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 interface MembersViewProps {
   members: Member[];
   defaultMonthlyDue: number;
+  canWrite: boolean;
   openCreateInitially?: boolean;
   onConsumeInitialCreate?: () => void;
   onSaveMember: (member: Member, isNew: boolean) => void;
@@ -67,6 +68,7 @@ function emptyForm(defaultDue: number): MemberFormState {
 export function MembersView({
   members,
   defaultMonthlyDue,
+  canWrite,
   openCreateInitially,
   onConsumeInitialCreate,
   onSaveMember,
@@ -75,7 +77,7 @@ export function MembersView({
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
 
-  const [formOpen, setFormOpen] = useState(Boolean(openCreateInitially));
+  const [formOpen, setFormOpen] = useState(Boolean(openCreateInitially && canWrite));
   const [editingMember, setEditingMember] = useState<Member | null>(null);
   const [form, setForm] = useState<MemberFormState>(() => emptyForm(defaultMonthlyDue));
   const [formError, setFormError] = useState<string | null>(null);
@@ -86,13 +88,15 @@ export function MembersView({
 
   React.useEffect(() => {
     if (openCreateInitially) {
-      setEditingMember(null);
-      setForm(emptyForm(defaultMonthlyDue));
-      setFormError(null);
-      setFormOpen(true);
+      if (canWrite) {
+        setEditingMember(null);
+        setForm(emptyForm(defaultMonthlyDue));
+        setFormError(null);
+        setFormOpen(true);
+      }
       onConsumeInitialCreate?.();
     }
-  }, [openCreateInitially, defaultMonthlyDue, onConsumeInitialCreate]);
+  }, [openCreateInitially, canWrite, defaultMonthlyDue, onConsumeInitialCreate]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -112,6 +116,7 @@ export function MembersView({
   }, [members, search, statusFilter]);
 
   const openCreate = () => {
+    if (!canWrite) return;
     setEditingMember(null);
     setForm(emptyForm(defaultMonthlyDue));
     setFormError(null);
@@ -119,6 +124,7 @@ export function MembersView({
   };
 
   const openEdit = (member: Member) => {
+    if (!canWrite) return;
     setSelectedMember(null);
     setEditingMember(member);
     setForm({
@@ -141,6 +147,7 @@ export function MembersView({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canWrite) return;
     setFormError(null);
     const cleanNid = normalizeDigits(form.nid.trim());
     const cleanMobile = normalizeDigits(form.mobile.trim());
@@ -263,14 +270,16 @@ export function MembersView({
             <Download className="h-4 w-4 shrink-0" />
             <span>CSV</span>
           </button>
-          <button
-            type="button"
-            onClick={openCreate}
-            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#0F5C46] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#0B4736] sm:flex-none"
-          >
-            <UserPlus className="h-4 w-4 shrink-0" />
-            <span>সদস্য নিবন্ধন</span>
-          </button>
+          {canWrite && (
+            <button
+              type="button"
+              onClick={openCreate}
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#0F5C46] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#0B4736] sm:flex-none"
+            >
+              <UserPlus className="h-4 w-4 shrink-0" />
+              <span>সদস্য নিবন্ধন</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -315,7 +324,11 @@ export function MembersView({
       {filtered.length === 0 ? (
         <div className="rounded-2xl border border-[#DEE6E2] bg-white px-6 py-12 text-center">
           <p className="text-base font-medium text-[#11221C]">কোনো সদস্য পাওয়া যায়নি</p>
-          <p className="mt-1 text-sm text-[#52645D]">নতুন সদস্য যুক্ত করতে "সদস্য নিবন্ধন" বাটনে ট্যাপ করুন।</p>
+          <p className="mt-1 text-sm text-[#52645D]">
+            {canWrite
+              ? 'নতুন সদস্য যুক্ত করতে "সদস্য নিবন্ধন" বাটনে ট্যাপ করুন।'
+              : 'এখনো কোনো সদস্য যুক্ত করা হয়নি।'}
+          </p>
         </div>
       ) : (
         <div className="overflow-hidden rounded-2xl border border-[#DEE6E2] bg-white">
@@ -329,7 +342,7 @@ export function MembersView({
                   <th className="px-4 py-3.5">নমিনী ও ঠিকানা</th>
                   <th className="px-4 py-3.5">এনআইডি ও মোবাইল</th>
                   <th className="px-4 py-3.5 text-right">মাসিক চাঁদা</th>
-                  <th className="px-5 py-3.5 text-right">অ্যাকশন</th>
+                  {canWrite && <th className="px-5 py-3.5 text-right">অ্যাকশন</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E9EFEC]">
@@ -363,29 +376,31 @@ export function MembersView({
                     <td className="px-4 py-4 text-right align-top font-mono font-semibold text-[#0F5C46] tabular-nums">
                       {formatBDT(m.monthlyDueAmount)}
                     </td>
-                    <td
-                      className="px-5 py-4 text-right align-top"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openEdit(m)}
-                          aria-label="সম্পাদনা"
-                          className="flex h-9 w-9 items-center justify-center rounded-lg text-[#52645D] hover:bg-[#E9F3EF] hover:text-[#0F5C46]"
-                        >
-                          <Edit3 className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(m)}
-                          aria-label="মুছে ফেলুন"
-                          className="flex h-9 w-9 items-center justify-center rounded-lg text-[#52645D] hover:bg-[#FAEEEE] hover:text-[#9F2B2B]"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </td>
+                    {canWrite && (
+                      <td
+                        className="px-5 py-4 text-right align-top"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openEdit(m)}
+                            aria-label="সম্পাদনা"
+                            className="flex h-9 w-9 items-center justify-center rounded-lg text-[#52645D] hover:bg-[#E9F3EF] hover:text-[#0F5C46]"
+                          >
+                            <Edit3 className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(m)}
+                            aria-label="মুছে ফেলুন"
+                            className="flex h-9 w-9 items-center justify-center rounded-lg text-[#52645D] hover:bg-[#FAEEEE] hover:text-[#9F2B2B]"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -694,28 +709,30 @@ export function MembersView({
               </button>
             </div>
 
-            <div className="flex items-center gap-2.5 border-t border-[#E6ECE9] pt-3">
-              <button
-                type="button"
-                onClick={() => openEdit(selectedMember)}
-                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-[#DEE6E2] px-3 py-2 text-sm font-medium text-[#11221C] hover:bg-[#EEF3F1]"
-              >
-                <Edit3 className="h-4 w-4" />
-                <span>সম্পাদনা</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const t = selectedMember;
-                  setSelectedMember(null);
-                  setDeleteTarget(t);
-                }}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#E5C1C1] px-4 py-2 text-sm font-medium text-[#9F2B2B] hover:bg-[#FAEEEE]"
-              >
-                <Trash2 className="h-4 w-4" />
-                <span>মুছুন</span>
-              </button>
-            </div>
+            {canWrite && (
+              <div className="flex items-center gap-2.5 border-t border-[#E6ECE9] pt-3">
+                <button
+                  type="button"
+                  onClick={() => openEdit(selectedMember)}
+                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-[#DEE6E2] px-3 py-2 text-sm font-medium text-[#11221C] hover:bg-[#EEF3F1]"
+                >
+                  <Edit3 className="h-4 w-4" />
+                  <span>সম্পাদনা</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const t = selectedMember;
+                    setSelectedMember(null);
+                    setDeleteTarget(t);
+                  }}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#E5C1C1] px-4 py-2 text-sm font-medium text-[#9F2B2B] hover:bg-[#FAEEEE]"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  <span>মুছুন</span>
+                </button>
+              </div>
+            )}
           </div>
         )}
       </BottomSheet>

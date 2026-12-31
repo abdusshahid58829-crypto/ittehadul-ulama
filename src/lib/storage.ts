@@ -448,8 +448,20 @@ export function loadAppData(): AppData {
     if (mergedSociety.email === 'contact@alamanah-samity.org') {
       mergedSociety.email = 'contact@ittehadululama.org';
     }
+    const rawUsers = Array.isArray(parsed.users) ? parsed.users : [];
+    const normalizedUsers = rawUsers.map((u) => ({
+      ...u,
+      role: (u.role === 'super_admin' || u.role === 'admin' || u.role === 'member'
+        ? u.role
+        : 'member') as AppData['users'][number]['role'],
+    }));
+    if (normalizedUsers.length > 0 && !normalizedUsers.some((u) => u.role === 'super_admin')) {
+      const adminIdx = normalizedUsers.findIndex((u) => u.role === 'admin');
+      const promoteIdx = adminIdx >= 0 ? adminIdx : 0;
+      normalizedUsers[promoteIdx] = { ...normalizedUsers[promoteIdx], role: 'super_admin' };
+    }
     return {
-      users: Array.isArray(parsed.users) ? parsed.users : [],
+      users: normalizedUsers,
       members: Array.isArray(parsed.members) ? parsed.members : [],
       contributions: Array.isArray(parsed.contributions) ? parsed.contributions : [],
       facilities: Array.isArray(parsed.facilities) ? parsed.facilities : [],

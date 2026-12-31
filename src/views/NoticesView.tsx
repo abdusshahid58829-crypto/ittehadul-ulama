@@ -16,6 +16,7 @@ interface NoticesViewProps {
   societyName: string;
   notices: NoticeItem[];
   defaultAuthor: string;
+  canWrite: boolean;
   onSaveNotice: (notice: NoticeItem, isNew: boolean) => void;
   onDeleteNotice: (id: string) => void;
 }
@@ -24,6 +25,7 @@ export function NoticesView({
   societyName,
   notices,
   defaultAuthor,
+  canWrite,
   onSaveNotice,
   onDeleteNotice,
 }: NoticesViewProps) {
@@ -50,6 +52,7 @@ export function NoticesView({
   );
 
   const openCreate = () => {
+    if (!canWrite) return;
     setEditing(null);
     setTitle('');
     setMonth(getCurrentMonthISO());
@@ -62,6 +65,7 @@ export function NoticesView({
   };
 
   const openEdit = (n: NoticeItem) => {
+    if (!canWrite) return;
     setEditing(n);
     setTitle(n.title);
     setMonth(n.month);
@@ -75,6 +79,7 @@ export function NoticesView({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canWrite) return;
     setError(null);
     if (!title.trim()) return setError('নোটিশের শিরোনাম লিখুন।');
     if (!body.trim()) return setError('নোটিশের বিস্তারিত বিবরণ লিখুন।');
@@ -110,14 +115,16 @@ export function NoticesView({
             সাধারণ সভা, চাঁদার সময়সূচি এবং গুরুত্বপূর্ণ ঘোষণা
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openCreate}
-          className="inline-flex min-h-[44px] items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#0F5C46] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B4736]"
-        >
-          <Plus className="h-4 w-4 shrink-0" />
-          <span>নতুন নোটিশ</span>
-        </button>
+        {canWrite && (
+          <button
+            type="button"
+            onClick={openCreate}
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#0F5C46] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B4736]"
+          >
+            <Plus className="h-4 w-4 shrink-0" />
+            <span>নতুন নোটিশ</span>
+          </button>
+        )}
       </div>
 
       {sorted.length === 0 ? (
@@ -163,22 +170,26 @@ export function NoticesView({
                       </>
                     )}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => openEdit(n)}
-                    aria-label="সম্পাদনা"
-                    className="flex h-9 w-9 items-center justify-center rounded-lg text-[#52645D] hover:bg-[#E9F3EF] hover:text-[#0F5C46]"
-                  >
-                    <Edit3 className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteTarget(n)}
-                    aria-label="মুছে ফেলুন"
-                    className="flex h-9 w-9 items-center justify-center rounded-lg text-[#52645D] hover:bg-[#FAEEEE] hover:text-[#9F2B2B]"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  {canWrite && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => openEdit(n)}
+                        aria-label="সম্পাদনা"
+                        className="flex h-9 w-9 items-center justify-center rounded-lg text-[#52645D] hover:bg-[#E9F3EF] hover:text-[#0F5C46]"
+                      >
+                        <Edit3 className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(n)}
+                        aria-label="মুছে ফেলুন"
+                        className="flex h-9 w-9 items-center justify-center rounded-lg text-[#52645D] hover:bg-[#FAEEEE] hover:text-[#9F2B2B]"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
             </article>

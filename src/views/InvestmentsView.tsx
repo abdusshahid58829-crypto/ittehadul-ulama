@@ -16,6 +16,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 interface InvestmentsViewProps {
   members: Member[];
   facilities: QarzInvestment[];
+  canWrite: boolean;
   onAddFacility: (facility: QarzInvestment) => void;
   onDeleteFacility: (id: string) => void;
   onJumpToInstallment: (facilityId: string) => void;
@@ -24,6 +25,7 @@ interface InvestmentsViewProps {
 export function InvestmentsView({
   members,
   facilities,
+  canWrite,
   onAddFacility,
   onDeleteFacility,
   onJumpToInstallment,
@@ -78,6 +80,7 @@ export function InvestmentsView({
   }, [facilities]);
 
   const openCreate = (presetType: FacilityType) => {
+    if (!canWrite) return;
     setType(presetType);
     setMemberId('');
     setRecipientName('');
@@ -94,6 +97,7 @@ export function InvestmentsView({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canWrite) return;
     setFormError(null);
     const selectedMem = members.find((m) => m.id === memberId);
     const finalName = selectedMem ? selectedMem.name : recipientName.trim();
@@ -140,24 +144,26 @@ export function InvestmentsView({
             সুদমুক্ত কল্যাণ ঋণ এবং হালাল মুনাফাভিত্তিক বিনিয়োগের পূর্ণ হিসাব
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => openCreate('qarz')}
-            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#DEE6E2] bg-white px-3.5 py-2 text-sm font-semibold text-[#11221C] hover:bg-[#EEF3F1] sm:flex-none"
-          >
-            <Plus className="h-4 w-4 shrink-0" />
-            <span>কর্জে হাসানা</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => openCreate('investment')}
-            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#0F5C46] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B4736] sm:flex-none"
-          >
-            <Plus className="h-4 w-4 shrink-0" />
-            <span>নতুন বিনিয়োগ</span>
-          </button>
-        </div>
+        {canWrite && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => openCreate('qarz')}
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#DEE6E2] bg-white px-3.5 py-2 text-sm font-semibold text-[#11221C] hover:bg-[#EEF3F1] sm:flex-none"
+            >
+              <Plus className="h-4 w-4 shrink-0" />
+              <span>কর্জে হাসানা</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openCreate('investment')}
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#0F5C46] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B4736] sm:flex-none"
+            >
+              <Plus className="h-4 w-4 shrink-0" />
+              <span>নতুন বিনিয়োগ</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Summary metrics */}
@@ -242,14 +248,16 @@ export function InvestmentsView({
                       </h3>
                       <p className="mt-0.5 text-sm text-[#3D4F49]">{f.purpose}</p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget(f)}
-                      aria-label="মুছে ফেলুন"
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#6B7E77] hover:bg-[#FAEEEE] hover:text-[#9F2B2B]"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    {canWrite && (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(f)}
+                        aria-label="মুছে ফেলুন"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#6B7E77] hover:bg-[#FAEEEE] hover:text-[#9F2B2B]"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
                   </div>
 
                   <div className="mt-4 grid grid-cols-3 gap-3 border-t border-[#E9EFEC] pt-3.5 text-xs">
@@ -298,7 +306,7 @@ export function InvestmentsView({
                   <p className="text-xs text-[#52645D]">
                     শুরু: {formatDateBn(f.startDate)}
                   </p>
-                  {f.status === 'active' && (
+                  {canWrite && f.status === 'active' && (
                     <button
                       type="button"
                       onClick={() => onJumpToInstallment(f.id)}

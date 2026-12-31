@@ -91,12 +91,13 @@ export function AuthScreen({
     setSubmitting(true);
     try {
       const passwordHash = await hashPassword(password);
+      const hasSuperAdmin = users.some((u) => u.role === 'super_admin');
       const newUser: UserAccount = {
         id: generateId('usr'),
         name: name.trim(),
         phone: cleanPhone,
         email: email.trim().toLowerCase(),
-        role: users.length === 0 ? 'admin' : 'member',
+        role: users.length === 0 || !hasSuperAdmin ? 'super_admin' : 'member',
         passwordHash,
         createdAt: new Date().toISOString(),
       };
@@ -174,10 +175,16 @@ export function AuthScreen({
 
           <div className="mb-6 hidden lg:block">
             <h2 className="text-2xl font-bold text-[#11221C]">
-              {mode === 'login' ? 'অ্যাকাউন্টে প্রবেশ করুন' : 'অ্যাডমিন / সদস্য অ্যাকাউন্ট খুলুন'}
+              {mode === 'login'
+                ? 'অ্যাকাউন্টে প্রবেশ করুন'
+                : users.length === 0
+                  ? 'সুপার অ্যাডমিন অ্যাকাউন্ট খুলুন'
+                  : 'নতুন সদস্য অ্যাকাউন্ট খুলুন'}
             </h2>
             <p className="mt-1.5 text-sm text-[#52645D]">
-              সকল তথ্য আপনার ডিভাইসেই নিরাপদে সংরক্ষিত থাকে।
+              {users.length === 0 && mode === 'register'
+                ? 'প্রথম অ্যাকাউন্টটি সুপার অ্যাডমিন হবে (সব তথ্য লেখা ও পরিচালনার পূর্ণ ক্ষমতা)।'
+                : 'নতুন সদস্যরা শুধু তথ্য দেখতে পারবেন; লেখার অনুমতি অ্যাডমিন বা সুপার অ্যাডমিন দেবেন।'}
             </p>
           </div>
 
@@ -279,6 +286,11 @@ export function AuthScreen({
             </form>
           ) : (
             <form onSubmit={handleRegister} className="space-y-3.5">
+              <div className="rounded-xl border border-[#C6DFD5] bg-[#E9F3EF] px-3.5 py-2.5 text-xs leading-relaxed text-[#0F5C46]">
+                {users.length === 0
+                  ? 'এটি প্রথম অ্যাকাউন্ট — এটি স্বয়ংক্রিয়ভাবে সুপার অ্যাডমিন হবে এবং সব তথ্য যোগ ও পরিবর্তন করতে পারবে।'
+                  : 'নতুন অ্যাকাউন্টটি সদস্য (শুধু দেখার অনুমতি) হিসেবে তৈরি হবে। প্রয়োজন হলে সুপার অ্যাডমিন পরে অ্যাডমিন করতে পারবেন।'}
+              </div>
               <div>
                 <label htmlFor="reg-name" className="mb-1 block text-sm font-medium text-[#11221C]">
                   পূর্ণ নাম
@@ -389,7 +401,7 @@ export function AuthScreen({
               className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-[#0F5C46]/30 bg-[#E9F3EF] px-4 py-2.5 text-sm font-semibold text-[#0F5C46] transition-colors hover:bg-[#DCEBE5]"
             >
               <ShieldCheck className="h-4 w-4 shrink-0" />
-              <span>নমুনা ডেটাসহ সরাসরি প্রবেশ করুন</span>
+              <span>নমুনা ডেটা দেখুন (শুধু দেখার অনুমতি)</span>
             </button>
             <p className="mt-3 text-center text-xs leading-relaxed text-[#52645D]">
               এই সংস্করণটি সম্পূর্ণ অফলাইন-সক্ষম ও আপনার ডিভাইসে ডেটা সংরক্ষণ করে। যোগাযোগ মেনু থেকে যেকোনো সময় ব্যাকআপ নিতে পারবেন।

@@ -15,6 +15,7 @@ import { formatBDT, formatDateBn, formatMonthBn, getCurrentMonthISO, toBnDigits 
 interface HomeViewProps {
   data: AppData;
   currentUserName: string;
+  canWrite: boolean;
   onNavigate: (route: RouteId) => void;
   onQuickAddMember: () => void;
 }
@@ -22,6 +23,7 @@ interface HomeViewProps {
 export function HomeView({
   data,
   currentUserName,
+  canWrite,
   onNavigate,
   onQuickAddMember,
 }: HomeViewProps) {
@@ -90,23 +92,25 @@ export function HomeView({
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2.5">
-            <button
-              type="button"
-              onClick={onQuickAddMember}
-              className="inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-[#0F5C46] transition-colors hover:bg-[#E9F3EF]"
-            >
-              <UserPlus className="h-4 w-4 shrink-0" />
-              <span>নতুন সদস্য</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('contributions')}
-              className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/30 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-white/10"
-            >
-              <span>চাঁদা নিন</span>
-            </button>
-          </div>
+          {canWrite && (
+            <div className="flex shrink-0 items-center gap-2.5">
+              <button
+                type="button"
+                onClick={onQuickAddMember}
+                className="inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-[#0F5C46] transition-colors hover:bg-[#E9F3EF]"
+              >
+                <UserPlus className="h-4 w-4 shrink-0" />
+                <span>নতুন সদস্য</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('contributions')}
+                className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/30 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-white/10"
+              >
+                <span>চাঁদা নিন</span>
+              </button>
+            </div>
+          )}
         </div>
       </section>
 

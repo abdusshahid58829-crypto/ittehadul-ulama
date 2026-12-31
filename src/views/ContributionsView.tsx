@@ -21,6 +21,7 @@ interface ContributionsViewProps {
   societyName: string;
   members: Member[];
   contributions: Contribution[];
+  canWrite: boolean;
   onAddContribution: (entry: Contribution) => void;
   onDeleteContribution: (id: string) => void;
 }
@@ -29,6 +30,7 @@ export function ContributionsView({
   societyName,
   members,
   contributions,
+  canWrite,
   onAddContribution,
   onDeleteContribution,
 }: ContributionsViewProps) {
@@ -84,6 +86,7 @@ export function ContributionsView({
   const paidCount = activeMembers.filter((m) => paidMemberIdsForMonth.has(m.id)).length;
 
   const openForm = (presetKind: ContributionKind, presetMember?: Member) => {
+    if (!canWrite) return;
     setKind(presetKind);
     setMonth(selectedMonth);
     setDate(getTodayISO());
@@ -108,6 +111,7 @@ export function ContributionsView({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canWrite) return;
     setFormError(null);
     const parsedAmount = parsePositiveNumber(amount);
     if (parsedAmount <= 0) return setFormError('সঠিক টাকার পরিমাণ লিখুন।');
@@ -170,24 +174,26 @@ export function ContributionsView({
             {formatMonthBn(selectedMonth)} — পরিশোধিত {toBnDigits(paidCount)} / {toBnDigits(activeMembers.length)} জন
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => openForm('donation')}
-            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#DEE6E2] bg-white px-3.5 py-2 text-sm font-semibold text-[#11221C] hover:bg-[#EEF3F1] sm:flex-none"
-          >
-            <Plus className="h-4 w-4 shrink-0" />
-            <span>অনুদান</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => openForm('monthly_due')}
-            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#0F5C46] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B4736] sm:flex-none"
-          >
-            <Plus className="h-4 w-4 shrink-0" />
-            <span>চাঁদা আদায়</span>
-          </button>
-        </div>
+        {canWrite && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => openForm('donation')}
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#DEE6E2] bg-white px-3.5 py-2 text-sm font-semibold text-[#11221C] hover:bg-[#EEF3F1] sm:flex-none"
+            >
+              <Plus className="h-4 w-4 shrink-0" />
+              <span>অনুদান</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openForm('monthly_due')}
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#0F5C46] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B4736] sm:flex-none"
+            >
+              <Plus className="h-4 w-4 shrink-0" />
+              <span>চাঁদা আদায়</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Summary row */}
@@ -276,7 +282,7 @@ export function ContributionsView({
                         <Check className="h-3.5 w-3.5" />
                         <span>রশিদ</span>
                       </button>
-                    ) : (
+                    ) : canWrite ? (
                       <button
                         type="button"
                         onClick={() => openForm('monthly_due', m)}
@@ -284,6 +290,10 @@ export function ContributionsView({
                       >
                         আদায় করুন
                       </button>
+                    ) : (
+                      <span className="shrink-0 whitespace-nowrap rounded-xl bg-[#FBF3E7] px-3 py-1.5 text-xs font-semibold text-[#A14F0B]">
+                        বকেয়া
+                      </span>
                     )}
                   </div>
                 );
@@ -322,14 +332,16 @@ export function ContributionsView({
                     <span className="font-mono text-sm font-semibold text-[#0F5C46] tabular-nums">
                       {formatBDT(c.amount)}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget(c)}
-                      aria-label="মুছে ফেলুন"
-                      className="flex h-9 w-9 items-center justify-center rounded-lg text-[#6B7E77] hover:bg-[#FAEEEE] hover:text-[#9F2B2B]"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    {canWrite && (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(c)}
+                        aria-label="মুছে ফেলুন"
+                        className="flex h-9 w-9 items-center justify-center rounded-lg text-[#6B7E77] hover:bg-[#FAEEEE] hover:text-[#9F2B2B]"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
                   </div>
                 </div>
               ))

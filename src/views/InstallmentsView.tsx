@@ -19,6 +19,7 @@ interface InstallmentsViewProps {
   societyName: string;
   facilities: QarzInvestment[];
   installments: InstallmentPayment[];
+  canWrite: boolean;
   preselectedFacilityId?: string | null;
   onConsumePreselect?: () => void;
   onRecordInstallment: (payment: InstallmentPayment) => void;
@@ -29,6 +30,7 @@ export function InstallmentsView({
   societyName,
   facilities,
   installments,
+  canWrite,
   preselectedFacilityId,
   onConsumePreselect,
   onRecordInstallment,
@@ -55,6 +57,7 @@ export function InstallmentsView({
   );
 
   const openCollect = (target?: QarzInvestment) => {
+    if (!canWrite) return;
     const f = target ?? activeFacilities[0];
     if (!f) {
       setFormError('কোনো চলমান কর্জে হাসানা বা বিনিয়োগ নেই।');
@@ -85,17 +88,20 @@ export function InstallmentsView({
 
   useEffect(() => {
     if (preselectedFacilityId) {
-      const f = facilities.find((item) => item.id === preselectedFacilityId);
-      if (f) openCollect(f);
+      if (canWrite) {
+        const f = facilities.find((item) => item.id === preselectedFacilityId);
+        if (f) openCollect(f);
+      }
       onConsumePreselect?.();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [preselectedFacilityId]);
+  }, [preselectedFacilityId, canWrite]);
 
   const selectedFacility = facilities.find((f) => f.id === facilityId);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canWrite) return;
     setFormError(null);
     if (!selectedFacility) return setFormError('একটি চলমান অ্যাকাউন্ট নির্বাচন করুন।');
 
@@ -162,15 +168,17 @@ export function InstallmentsView({
             চলমান কর্জে হাসানা ও বিনিয়োগের কিস্তি জমা এবং বকেয়া হিসাব
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => openCollect()}
-          disabled={activeFacilities.length === 0}
-          className="inline-flex min-h-[44px] items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#0F5C46] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B4736] disabled:opacity-50"
-        >
-          <Plus className="h-4 w-4 shrink-0" />
-          <span>কিস্তি আদায়</span>
-        </button>
+        {canWrite && (
+          <button
+            type="button"
+            onClick={() => openCollect()}
+            disabled={activeFacilities.length === 0}
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#0F5C46] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B4736] disabled:opacity-50"
+          >
+            <Plus className="h-4 w-4 shrink-0" />
+            <span>কিস্তি আদায়</span>
+          </button>
+        )}
       </div>
 
       {/* KPI Row */}
@@ -252,13 +260,15 @@ export function InstallmentsView({
                           />
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => openCollect(f)}
-                        className="min-h-[44px] shrink-0 whitespace-nowrap rounded-xl bg-[#0F5C46] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B4736]"
-                      >
-                        কিস্তি জমা নিন
-                      </button>
+                      {canWrite && (
+                        <button
+                          type="button"
+                          onClick={() => openCollect(f)}
+                          className="min-h-[44px] shrink-0 whitespace-nowrap rounded-xl bg-[#0F5C46] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0B4736]"
+                        >
+                          কিস্তি জমা নিন
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -303,14 +313,16 @@ export function InstallmentsView({
                       <span className="font-mono text-sm font-semibold text-[#0F5C46] tabular-nums">
                         {formatBDT(p.totalAmount)}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteTarget(p)}
-                        aria-label="মুছে ফেলুন"
-                        className="flex h-9 w-9 items-center justify-center rounded-lg text-[#6B7E77] hover:bg-[#FAEEEE] hover:text-[#9F2B2B]"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      {canWrite && (
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(p)}
+                          aria-label="মুছে ফেলুন"
+                          className="flex h-9 w-9 items-center justify-center rounded-lg text-[#6B7E77] hover:bg-[#FAEEEE] hover:text-[#9F2B2B]"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))

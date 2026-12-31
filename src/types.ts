@@ -8,12 +8,14 @@ export type RouteId =
   | 'notices'
   | 'contact';
 
+export type UserRole = 'super_admin' | 'admin' | 'member';
+
 export interface UserAccount {
   id: string;
   name: string;
   phone: string;
   email: string;
-  role: 'admin' | 'member';
+  role: UserRole;
   passwordHash: string;
   createdAt: string;
 }
