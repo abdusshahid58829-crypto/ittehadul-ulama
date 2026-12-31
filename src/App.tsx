@@ -24,6 +24,7 @@ import type {
   UserAccount,
 } from './types';
 import {
+  clearAllAppData,
   loadAppData,
   loadSessionUserId,
   resetToSampleData,
@@ -275,6 +276,10 @@ export default function App() {
     setData((prev) => ({ ...fresh, users: prev.users }));
   };
 
+  const handleClearAll = () => {
+    setData((prev) => clearAllAppData(prev));
+  };
+
   if (!currentUser) {
     return (
       <>
@@ -441,6 +446,7 @@ export default function App() {
               onUpdateSociety={handleUpdateSociety}
               onImportBackup={handleImportBackup}
               onResetSampleData={handleResetSample}
+              onClearAllData={handleClearAll}
               onLogout={handleLogout}
             />
           )}

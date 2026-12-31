@@ -8,6 +8,7 @@ import {
   MapPin,
   Phone,
   RotateCcw,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import type { AppData, SocietyProfile } from '../types';
@@ -22,6 +23,7 @@ interface ContactViewProps {
   onUpdateSociety: (profile: SocietyProfile) => void;
   onImportBackup: (imported: AppData) => void;
   onResetSampleData: () => void;
+  onClearAllData: () => void;
   onLogout: () => void;
 }
 
@@ -31,6 +33,7 @@ export function ContactView({
   onUpdateSociety,
   onImportBackup,
   onResetSampleData,
+  onClearAllData,
   onLogout,
 }: ContactViewProps) {
   const { society } = data;
@@ -39,6 +42,7 @@ export function ContactView({
   const [draft, setDraft] = useState<SocietyProfile>(society);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [resetConfirm, setResetConfirm] = useState(false);
+  const [clearConfirm, setClearConfirm] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const openEdit = () => {
@@ -123,7 +127,9 @@ export function ContactView({
               <div className="absolute inset-0 bg-gradient-to-t from-[#0A3025]/85 via-[#0A3025]/25 to-transparent" />
               <div className="absolute bottom-4 left-5 right-5 text-white">
                 <h2 className="text-xl font-bold">{society.name}</h2>
-                <p className="mt-0.5 text-xs text-white/85">নিবন্ধন নং: {society.registrationNo}</p>
+                {society.registrationNo && (
+                  <p className="mt-0.5 text-xs text-white/85">নিবন্ধন নং: {society.registrationNo}</p>
+                )}
               </div>
             </div>
           )}
@@ -133,51 +139,63 @@ export function ContactView({
               <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#0F5C46]" />
               <div>
                 <p className="text-xs text-[#52645D]">কার্যালয়ের ঠিকানা</p>
-                <p className="mt-0.5 font-medium text-[#11221C]">{society.address}</p>
+                <p className="mt-0.5 font-medium text-[#11221C]">
+                  {society.address || 'যোগ করা হয়নি'}
+                </p>
               </div>
             </div>
             <div className="flex items-start gap-3 py-3.5">
               <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#0F5C46]" />
               <div>
                 <p className="text-xs text-[#52645D]">সাক্ষাৎ ও অফিস সময়</p>
-                <p className="mt-0.5 font-medium text-[#11221C]">{society.officeHours}</p>
+                <p className="mt-0.5 font-medium text-[#11221C]">
+                  {society.officeHours || 'যোগ করা হয়নি'}
+                </p>
               </div>
             </div>
             <div className="flex items-start gap-3 py-3.5">
               <Phone className="mt-0.5 h-4 w-4 shrink-0 text-[#0F5C46]" />
               <div>
                 <p className="text-xs text-[#52645D]">হেল্পলাইন</p>
-                <a
-                  href={`tel:${society.helplinePhone}`}
-                  className="mt-0.5 inline-block font-mono font-semibold text-[#0F5C46] hover:underline"
-                >
-                  {society.helplinePhone}
-                </a>
+                {society.helplinePhone ? (
+                  <a
+                    href={`tel:${society.helplinePhone}`}
+                    className="mt-0.5 inline-block font-mono font-semibold text-[#0F5C46] hover:underline"
+                  >
+                    {society.helplinePhone}
+                  </a>
+                ) : (
+                  <p className="mt-0.5 text-[#52645D]">যোগ করা হয়নি</p>
+                )}
               </div>
             </div>
             <div className="flex items-start gap-3 py-3.5">
               <Mail className="mt-0.5 h-4 w-4 shrink-0 text-[#0F5C46]" />
               <div>
                 <p className="text-xs text-[#52645D]">ইমেইল</p>
-                <a
-                  href={`mailto:${society.email}`}
-                  className="mt-0.5 inline-block font-medium text-[#0F5C46] hover:underline"
-                >
-                  {society.email}
-                </a>
+                {society.email ? (
+                  <a
+                    href={`mailto:${society.email}`}
+                    className="mt-0.5 inline-block font-medium text-[#0F5C46] hover:underline"
+                  >
+                    {society.email}
+                  </a>
+                ) : (
+                  <p className="mt-0.5 text-[#52645D]">যোগ করা হয়নি</p>
+                )}
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3 pt-3.5">
               <div>
                 <p className="text-xs text-[#52645D]">বিকাশ নম্বর</p>
                 <p className="mt-0.5 font-mono font-semibold text-[#11221C] tabular-nums">
-                  {society.bkashNumber}
+                  {society.bkashNumber || '—'}
                 </p>
               </div>
               <div>
                 <p className="text-xs text-[#52645D]">নগদ নম্বর</p>
                 <p className="mt-0.5 font-mono font-semibold text-[#11221C] tabular-nums">
-                  {society.nagadNumber}
+                  {society.nagadNumber || '—'}
                 </p>
               </div>
             </div>
@@ -189,21 +207,31 @@ export function ContactView({
           <section className="rounded-2xl border border-[#DEE6E2] bg-white p-5">
             <h2 className="mb-3 text-base font-semibold text-[#11221C]">কার্যনির্বাহী কমিটি</h2>
             <div className="divide-y divide-[#E9EFEC]">
-              {society.committee.map((person, idx) => (
-                <div key={idx} className="flex items-center justify-between gap-3 py-3">
-                  <div>
-                    <p className="text-sm font-semibold text-[#11221C]">{person.name}</p>
-                    <p className="text-xs text-[#52645D]">{person.role}</p>
-                  </div>
-                  <a
-                    href={`tel:${person.phone}`}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#E9F3EF] px-3 py-1.5 font-mono text-xs font-semibold text-[#0F5C46] hover:bg-[#DCEBE5]"
-                  >
-                    <Phone className="h-3.5 w-3.5" />
-                    <span>{person.phone}</span>
-                  </a>
-                </div>
-              ))}
+              {society.committee.filter((p) => p.name.trim() || p.phone.trim()).length === 0 ? (
+                <p className="py-4 text-sm text-[#52645D]">
+                  এখনো কমিটির তথ্য যোগ করা হয়নি। উপরের <strong>“তথ্য সম্পাদনা”</strong> বাটনে চাপ দিয়ে যোগ করুন।
+                </p>
+              ) : (
+                society.committee
+                  .filter((p) => p.name.trim() || p.phone.trim())
+                  .map((person, idx) => (
+                    <div key={idx} className="flex items-center justify-between gap-3 py-3">
+                      <div>
+                        <p className="text-sm font-semibold text-[#11221C]">{person.name || '—'}</p>
+                        <p className="text-xs text-[#52645D]">{person.role}</p>
+                      </div>
+                      {person.phone && (
+                        <a
+                          href={`tel:${person.phone}`}
+                          className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#E9F3EF] px-3 py-1.5 font-mono text-xs font-semibold text-[#0F5C46] hover:bg-[#DCEBE5]"
+                        >
+                          <Phone className="h-3.5 w-3.5" />
+                          <span>{person.phone}</span>
+                        </a>
+                      )}
+                    </div>
+                  ))
+              )}
             </div>
           </section>
 
@@ -246,23 +274,33 @@ export function ContactView({
               />
             </div>
 
-            <div className="flex items-center gap-2.5 border-t border-[#E9EFEC] pt-3">
+            <div className="space-y-2.5 border-t border-[#E9EFEC] pt-3">
               <button
                 type="button"
-                onClick={() => setResetConfirm(true)}
-                className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#DEE6E2] px-3 text-xs font-medium text-[#52645D] hover:bg-[#EEF3F1]"
+                onClick={() => setClearConfirm(true)}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#E5C1C1] bg-[#FAEEEE] px-3 text-xs font-semibold text-[#9F2B2B] hover:bg-[#F5E0E0]"
               >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>নমুনা ডেটা</span>
+                <Trash2 className="h-4 w-4 shrink-0" />
+                <span>সব তথ্য মুছে নতুন করে শুরু করুন</span>
               </button>
-              <button
-                type="button"
-                onClick={onLogout}
-                className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#E5C1C1] px-3 text-xs font-semibold text-[#9F2B2B] hover:bg-[#FAEEEE]"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                <span>লগআউট</span>
-              </button>
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setResetConfirm(true)}
+                  className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#DEE6E2] px-3 text-xs font-medium text-[#52645D] hover:bg-[#EEF3F1]"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>নমুনা ডেটা</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#DEE6E2] px-3 text-xs font-semibold text-[#11221C] hover:bg-[#EEF3F1]"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>লগআউট</span>
+                </button>
+              </div>
             </div>
           </section>
         </div>
@@ -394,16 +432,30 @@ export function ContactView({
       </BottomSheet>
 
       <ConfirmDialog
+        open={clearConfirm}
+        title="সব তথ্য মুছে ফেলুন"
+        message="এটি সদস্য তালিকা, চাঁদা, অনুদান, কর্জে হাসানা, কিস্তি, আয়-ব্যয়ের হিসাব, নোটিশ এবং কমিটির সব নমুনা তথ্য মুছে একদম নতুনভাবে খালি করে দেবে (আপনার লগইন অ্যাকাউন্ট ঠিক থাকবে)।"
+        confirmLabel="হ্যাঁ, সব মুছুন"
+        destructive
+        onCancel={() => setClearConfirm(false)}
+        onConfirm={() => {
+          onClearAllData();
+          setClearConfirm(false);
+          setFeedback('সব পুরনো ও নমুনা তথ্য মুছে ফেলা হয়েছে। এখন নিজের তথ্য যুক্ত করুন।');
+        }}
+      />
+
+      <ConfirmDialog
         open={resetConfirm}
-        title="নমুনা ডেটা রিসেট"
-        message="এটি বর্তমান সকল সদস্য ও হিসাবের পরিবর্তে প্রাথমিক নমুনা ডেটা ফিরিয়ে আনবে। আগে চাইলে ব্যাকআপ নিয়ে নিতে পারেন।"
-        confirmLabel="রিসেট করুন"
+        title="নমুনা ডেটা লোড"
+        message="এটি দেখার জন্য প্রাথমিক নমুনা সদস্য ও হিসাব লোড করবে। আপনার আসল তথ্য থাকলে আগে ব্যাকআপ নিয়ে নিন।"
+        confirmLabel="নমুনা লোড করুন"
         destructive
         onCancel={() => setResetConfirm(false)}
         onConfirm={() => {
           onResetSampleData();
           setResetConfirm(false);
-          setFeedback('প্রাথমিক নমুনা ডেটা পুনরায় লোড হয়েছে।');
+          setFeedback('প্রাথমিক নমুনা ডেটা লোড হয়েছে।');
         }}
       />
     </div>

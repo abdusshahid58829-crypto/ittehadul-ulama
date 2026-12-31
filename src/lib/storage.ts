@@ -402,17 +402,46 @@ function buildSeedData(): AppData {
   };
 }
 
+function buildEmptyData(): AppData {
+  return {
+    users: [],
+    society: {
+      name: 'ইত্তেহাদুল ওলামা ফাউন্ডেশন',
+      tagline: 'পারস্পরিক সহযোগিতা, কর্জে হাসানা ও হালাল বিনিয়োগ',
+      registrationNo: '',
+      address: '',
+      email: '',
+      officeHours: '',
+      helplinePhone: '',
+      defaultMonthlyDue: 1000,
+      bkashNumber: '',
+      nagadNumber: '',
+      committee: [
+        { role: 'সভাপতি', name: '', phone: '' },
+        { role: 'সাধারণ সম্পাদক', name: '', phone: '' },
+        { role: 'কোষাধ্যক্ষ', name: '', phone: '' },
+      ],
+    },
+    members: [],
+    contributions: [],
+    facilities: [],
+    installments: [],
+    ledger: [],
+    notices: [],
+  };
+}
+
 export function loadAppData(): AppData {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      const seed = buildSeedData();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
-      return seed;
+      const empty = buildEmptyData();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(empty));
+      return empty;
     }
     const parsed = JSON.parse(raw) as Partial<AppData>;
-    const seed = buildSeedData();
-    const mergedSociety = parsed.society ? { ...seed.society, ...parsed.society } : seed.society;
+    const empty = buildEmptyData();
+    const mergedSociety = parsed.society ? { ...empty.society, ...parsed.society } : empty.society;
     if (mergedSociety.name === 'আল-আমানাহ কল্যাণ সমিতি') {
       mergedSociety.name = 'ইত্তেহাদুল ওলামা ফাউন্ডেশন';
     }
@@ -421,16 +450,16 @@ export function loadAppData(): AppData {
     }
     return {
       users: Array.isArray(parsed.users) ? parsed.users : [],
-      members: Array.isArray(parsed.members) ? parsed.members : seed.members,
-      contributions: Array.isArray(parsed.contributions) ? parsed.contributions : seed.contributions,
-      facilities: Array.isArray(parsed.facilities) ? parsed.facilities : seed.facilities,
-      installments: Array.isArray(parsed.installments) ? parsed.installments : seed.installments,
-      ledger: Array.isArray(parsed.ledger) ? parsed.ledger : seed.ledger,
-      notices: Array.isArray(parsed.notices) ? parsed.notices : seed.notices,
+      members: Array.isArray(parsed.members) ? parsed.members : [],
+      contributions: Array.isArray(parsed.contributions) ? parsed.contributions : [],
+      facilities: Array.isArray(parsed.facilities) ? parsed.facilities : [],
+      installments: Array.isArray(parsed.installments) ? parsed.installments : [],
+      ledger: Array.isArray(parsed.ledger) ? parsed.ledger : [],
+      notices: Array.isArray(parsed.notices) ? parsed.notices : [],
       society: mergedSociety,
     };
   } catch {
-    return buildSeedData();
+    return buildEmptyData();
   }
 }
 
@@ -485,4 +514,19 @@ export function resetToSampleData(): AppData {
   const seed = buildSeedData();
   saveAppData(seed);
   return seed;
+}
+
+export function clearAllAppData(currentData: AppData): AppData {
+  const empty = buildEmptyData();
+  const cleared: AppData = {
+    ...empty,
+    users: currentData.users,
+    society: {
+      ...empty.society,
+      name: currentData.society.name || empty.society.name,
+      tagline: currentData.society.tagline || empty.society.tagline,
+    },
+  };
+  saveAppData(cleared);
+  return cleared;
 }
