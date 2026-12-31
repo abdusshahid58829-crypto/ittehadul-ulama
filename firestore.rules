@@ -1,0 +1,619 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net — default deny all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Primitives ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOptionalId(val) {
+      return val is string && (val == '' || isValidId(val));
+    }
+
+    function isValidStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isNonNegNum(val) {
+      return val is number && val >= 0 && val <= 1000000000;
+    }
+
+    function isPosNum(val) {
+      return val is number && val > 0 && val <= 1000000000;
+    }
+
+    function isOwnerEmail() {
+      return isVerified() && request.auth.token.email == 'abdusshahid003265@gmail.com';
+    }
+
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function isSuperAdmin() {
+      return isVerified() && (
+        isOwnerEmail() || (
+          exists(userDocPath(request.auth.uid)) &&
+          get(userDocPath(request.auth.uid)).data.role == 'super_admin'
+        )
+      );
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        isOwnerEmail() || (
+          exists(userDocPath(request.auth.uid)) &&
+          get(userDocPath(request.auth.uid)).data.role in ['super_admin', 'admin']
+        )
+      );
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'name', 'phone', 'email', 'role', 'linkedMemberId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'name', 'phone', 'email', 'role', 'linkedMemberId', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isValidStr(data.name, 1, 120) &&
+        isValidStr(data.phone, 0, 30) &&
+        isValidStr(data.email, 0, 160) &&
+        data.role in ['super_admin', 'admin', 'member'] &&
+        isOptionalId(data.linkedMemberId) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSocietySettings(data) {
+      return data.keys().hasAll([
+          'name', 'tagline', 'registrationNo', 'address', 'email',
+          'officeHours', 'helplinePhone', 'defaultMonthlyDue',
+          'bkashNumber', 'nagadNumber', 'committee', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name', 'tagline', 'registrationNo', 'address', 'email',
+          'officeHours', 'helplinePhone', 'defaultMonthlyDue',
+          'bkashNumber', 'nagadNumber', 'committee', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidStr(data.name, 1, 160) &&
+        isValidStr(data.tagline, 0, 240) &&
+        isValidStr(data.registrationNo, 0, 100) &&
+        isValidStr(data.address, 0, 400) &&
+        isValidStr(data.email, 0, 160) &&
+        isValidStr(data.officeHours, 0, 160) &&
+        isValidStr(data.helplinePhone, 0, 40) &&
+        isNonNegNum(data.defaultMonthlyDue) &&
+        isValidStr(data.bkashNumber, 0, 40) &&
+        isValidStr(data.nagadNumber, 0, 40) &&
+        data.committee is list &&
+        data.committee.size() <= 10 &&
+        (data.committee.size() == 0 || (
+          data.committee[0] is map &&
+          data.committee[0].keys().hasOnly(['role', 'name', 'phone']) &&
+          isValidStr(data.committee[0].role, 0, 80) &&
+          isValidStr(data.committee[0].name, 0, 120) &&
+          isValidStr(data.committee[0].phone, 0, 40)
+        )) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidApplication(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'name', 'fatherOrHusband', 'address',
+          'nomineeName', 'nomineeRelation', 'nomineeAddress',
+          'nid', 'mobile', 'monthlyDueAmount', 'notes', 'status',
+          'appliedAt', 'reviewedAt', 'reviewedBy', 'linkedMemberId',
+          'rejectReason', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'name', 'fatherOrHusband', 'address',
+          'nomineeName', 'nomineeRelation', 'nomineeAddress',
+          'nid', 'mobile', 'monthlyDueAmount', 'notes', 'status',
+          'appliedAt', 'reviewedAt', 'reviewedBy', 'linkedMemberId',
+          'rejectReason', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        isValidStr(data.name, 1, 120) &&
+        isValidStr(data.fatherOrHusband, 0, 120) &&
+        isValidStr(data.address, 1, 400) &&
+        isValidStr(data.nomineeName, 1, 120) &&
+        isValidStr(data.nomineeRelation, 0, 80) &&
+        isValidStr(data.nomineeAddress, 1, 400) &&
+        isValidStr(data.nid, 6, 30) &&
+        isValidStr(data.mobile, 8, 30) &&
+        isNonNegNum(data.monthlyDueAmount) &&
+        isValidStr(data.notes, 0, 500) &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        isValidStr(data.appliedAt, 8, 20) &&
+        isValidStr(data.reviewedAt, 0, 20) &&
+        isValidStr(data.reviewedBy, 0, 120) &&
+        isOptionalId(data.linkedMemberId) &&
+        isValidStr(data.rejectReason, 0, 300) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll([
+          'id', 'memberNo', 'ownerUid', 'name', 'fatherOrHusband', 'address',
+          'nomineeName', 'nomineeRelation', 'nomineeAddress',
+          'nid', 'mobile', 'monthlyDueAmount', 'joinDate', 'status', 'notes',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'memberNo', 'ownerUid', 'name', 'fatherOrHusband', 'address',
+          'nomineeName', 'nomineeRelation', 'nomineeAddress',
+          'nid', 'mobile', 'monthlyDueAmount', 'joinDate', 'status', 'notes',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.memberNo, 1, 32) &&
+        isOptionalId(data.ownerUid) &&
+        isValidStr(data.name, 1, 120) &&
+        isValidStr(data.fatherOrHusband, 0, 120) &&
+        isValidStr(data.address, 1, 400) &&
+        isValidStr(data.nomineeName, 1, 120) &&
+        isValidStr(data.nomineeRelation, 0, 80) &&
+        isValidStr(data.nomineeAddress, 1, 400) &&
+        isValidStr(data.nid, 6, 30) &&
+        isValidStr(data.mobile, 8, 30) &&
+        isNonNegNum(data.monthlyDueAmount) &&
+        isValidStr(data.joinDate, 8, 20) &&
+        data.status in ['active', 'inactive'] &&
+        isValidStr(data.notes, 0, 500) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidContribution(data) {
+      return data.keys().hasAll([
+          'id', 'memberId', 'ownerUid', 'memberName', 'kind', 'month',
+          'amount', 'date', 'method', 'note', 'receiptNo', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'memberId', 'ownerUid', 'memberName', 'kind', 'month',
+          'amount', 'date', 'method', 'note', 'receiptNo', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isOptionalId(data.memberId) &&
+        isOptionalId(data.ownerUid) &&
+        isValidStr(data.memberName, 1, 120) &&
+        data.kind in ['monthly_due', 'donation'] &&
+        isValidStr(data.month, 4, 20) &&
+        isPosNum(data.amount) &&
+        isValidStr(data.date, 8, 20) &&
+        data.method in ['cash', 'bkash', 'nagad', 'bank'] &&
+        isValidStr(data.note, 0, 400) &&
+        isValidStr(data.receiptNo, 1, 64) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFacility(data) {
+      return data.keys().hasAll([
+          'id', 'memberId', 'ownerUid', 'recipientName', 'recipientMobile',
+          'type', 'purpose', 'principalAmount', 'profitRatePercent',
+          'expectedProfit', 'totalRepayable', 'paidPrincipal', 'paidProfit',
+          'installmentCount', 'installmentAmount', 'startDate', 'dueDate',
+          'status', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'memberId', 'ownerUid', 'recipientName', 'recipientMobile',
+          'type', 'purpose', 'principalAmount', 'profitRatePercent',
+          'expectedProfit', 'totalRepayable', 'paidPrincipal', 'paidProfit',
+          'installmentCount', 'installmentAmount', 'startDate', 'dueDate',
+          'status', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isOptionalId(data.memberId) &&
+        isOptionalId(data.ownerUid) &&
+        isValidStr(data.recipientName, 1, 120) &&
+        isValidStr(data.recipientMobile, 8, 30) &&
+        data.type in ['qarz', 'investment'] &&
+        isValidStr(data.purpose, 1, 300) &&
+        isPosNum(data.principalAmount) &&
+        isNonNegNum(data.profitRatePercent) &&
+        data.profitRatePercent <= 100 &&
+        isNonNegNum(data.expectedProfit) &&
+        isPosNum(data.totalRepayable) &&
+        isNonNegNum(data.paidPrincipal) &&
+        isNonNegNum(data.paidProfit) &&
+        isPosNum(data.installmentCount) &&
+        isNonNegNum(data.installmentAmount) &&
+        isValidStr(data.startDate, 8, 20) &&
+        isValidStr(data.dueDate, 8, 20) &&
+        data.status in ['active', 'completed'] &&
+        isValidStr(data.notes, 0, 500) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInstallment(data) {
+      return data.keys().hasAll([
+          'id', 'facilityId', 'ownerUid', 'recipientName', 'facilityType',
+          'installmentNo', 'principalPart', 'profitPart', 'totalAmount',
+          'date', 'method', 'note', 'receiptNo', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'facilityId', 'ownerUid', 'recipientName', 'facilityType',
+          'installmentNo', 'principalPart', 'profitPart', 'totalAmount',
+          'date', 'method', 'note', 'receiptNo', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.facilityId) &&
+        isOptionalId(data.ownerUid) &&
+        isValidStr(data.recipientName, 1, 120) &&
+        data.facilityType in ['qarz', 'investment'] &&
+        isPosNum(data.installmentNo) &&
+        isNonNegNum(data.principalPart) &&
+        isNonNegNum(data.profitPart) &&
+        isPosNum(data.totalAmount) &&
+        isValidStr(data.date, 8, 20) &&
+        data.method in ['cash', 'bkash', 'nagad', 'bank'] &&
+        isValidStr(data.note, 0, 400) &&
+        isValidStr(data.receiptNo, 1, 64) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLedgerEntry(data) {
+      return data.keys().hasAll([
+          'id', 'type', 'category', 'title', 'amount', 'date',
+          'referenceId', 'note', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'type', 'category', 'title', 'amount', 'date',
+          'referenceId', 'note', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.type in ['income', 'expense'] &&
+        isValidStr(data.category, 1, 80) &&
+        isValidStr(data.title, 1, 200) &&
+        isPosNum(data.amount) &&
+        isValidStr(data.date, 8, 20) &&
+        isOptionalId(data.referenceId) &&
+        isValidStr(data.note, 0, 400) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotice(data) {
+      return data.keys().hasAll([
+          'id', 'title', 'month', 'date', 'body', 'author', 'pinned', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'title', 'month', 'date', 'body', 'author', 'pinned', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidStr(data.title, 1, 200) &&
+        isValidStr(data.month, 4, 20) &&
+        isValidStr(data.date, 8, 20) &&
+        isValidStr(data.body, 1, 4000) &&
+        isValidStr(data.author, 1, 120) &&
+        data.pinned is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Society public profile & committee contacts (non-PII foundation info)
+    match /settings/{settingId} {
+      allow get: if isVerified() && isValidId(settingId) && settingId == 'public';
+      allow list: if false;
+      allow create: if isVerified() &&
+        settingId == 'public' &&
+        isValidSocietySettings(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isVerified() &&
+        settingId == 'public' &&
+        isValidSocietySettings(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'tagline', 'registrationNo', 'address', 'email',
+          'officeHours', 'helplinePhone', 'defaultMonthlyDue',
+          'bkashNumber', 'nagadNumber', 'committee', 'updatedAt'
+        ]) &&
+        isAdmin();
+      allow delete: if isSuperAdmin() && settingId == 'public';
+    }
+
+    // User profiles (PII strictly isolated to owner or admins)
+    match /users/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (
+        request.auth.uid == userId || isAdmin()
+      );
+      allow list: if isVerified() && (
+        existing().uid == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().email == request.auth.token.email &&
+        incoming().linkedMemberId == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (incoming().role == 'super_admin' && isOwnerEmail()) ||
+          incoming().role == 'member'
+        );
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Tier 1: Super Admin can manage roles (cannot demote bootstrapped owner)
+          (isSuperAdmin() &&
+            (existing().email != 'abdusshahid003265@gmail.com' || incoming().role == 'super_admin') &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'linkedMemberId', 'name', 'phone', 'updatedAt'])) ||
+          // Tier 2: Admin can link approved member record
+          (isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['linkedMemberId', 'updatedAt']) &&
+            (incoming().linkedMemberId == '' || existsAfter(/databases/$(database)/documents/members/$(incoming().linkedMemberId)))) ||
+          // Tier 3: Account owner can edit display name and phone only
+          (request.auth.uid == userId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'updatedAt']))
+        );
+      allow delete: if isSuperAdmin() &&
+        isValidId(userId) &&
+        userId != request.auth.uid &&
+        existing().email != 'abdusshahid003265@gmail.com';
+    }
+
+    // Member applications (strictly isolated to applicant userId or admins)
+    match /applications/{applicationId} {
+      allow get: if isVerified() && isValidId(applicationId) && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerified() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerified() &&
+        isValidId(applicationId) &&
+        isValidApplication(incoming()) &&
+        incoming().id == applicationId &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().reviewedAt == '' &&
+        incoming().reviewedBy == '' &&
+        incoming().linkedMemberId == '' &&
+        incoming().rejectReason == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(applicationId) &&
+        isValidApplication(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        (
+          // Approve action (atomic link to created member)
+          (existing().status == 'pending' &&
+            incoming().status == 'approved' &&
+            incoming().linkedMemberId != '' &&
+            existsAfter(/databases/$(database)/documents/members/$(incoming().linkedMemberId)) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'monthlyDueAmount', 'reviewedAt', 'reviewedBy', 'linkedMemberId', 'rejectReason', 'updatedAt'
+            ])) ||
+          // Reject action
+          (existing().status == 'pending' &&
+            incoming().status == 'rejected' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'reviewedAt', 'reviewedBy', 'rejectReason', 'updatedAt'
+            ])) ||
+          // Admin correction
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'fatherOrHusband', 'address', 'nomineeName', 'nomineeRelation',
+            'nomineeAddress', 'nid', 'mobile', 'monthlyDueAmount', 'notes',
+            'status', 'reviewedAt', 'reviewedBy', 'linkedMemberId', 'rejectReason', 'updatedAt'
+          ])
+        );
+      allow delete: if isAdmin() && isValidId(applicationId);
+    }
+
+    // Approved members (strictly isolated to ownerUid or admins)
+    match /members/{memberId} {
+      allow get: if isVerified() && isValidId(memberId) && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerified() && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerified() &&
+        isValidId(memberId) &&
+        isValidMember(incoming()) &&
+        incoming().id == memberId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isVerified() &&
+        isValidId(memberId) &&
+        isValidMember(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'memberNo', 'ownerUid', 'name', 'fatherOrHusband', 'address',
+          'nomineeName', 'nomineeRelation', 'nomineeAddress',
+          'nid', 'mobile', 'monthlyDueAmount', 'joinDate', 'status', 'notes', 'updatedAt'
+        ]) &&
+        isAdmin();
+      allow delete: if isAdmin() && isValidId(memberId);
+    }
+
+    // Contributions & donations (strictly isolated to ownerUid or admins)
+    match /contributions/{contributionId} {
+      allow get: if isVerified() && isValidId(contributionId) && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerified() && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerified() &&
+        isValidId(contributionId) &&
+        isValidContribution(incoming()) &&
+        incoming().id == contributionId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        (incoming().memberId == '' || existsAfter(/databases/$(database)/documents/members/$(incoming().memberId)));
+      allow update: if isVerified() &&
+        isValidId(contributionId) &&
+        isValidContribution(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'memberId', 'ownerUid', 'memberName', 'kind', 'month',
+          'amount', 'date', 'method', 'note', 'receiptNo', 'updatedAt'
+        ]) &&
+        isAdmin();
+      allow delete: if isAdmin() && isValidId(contributionId);
+    }
+
+    // Qarz-e-Hasana & Investments (strictly isolated to ownerUid or admins)
+    match /facilities/{facilityId} {
+      allow get: if isVerified() && isValidId(facilityId) && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerified() && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerified() &&
+        isValidId(facilityId) &&
+        isValidFacility(incoming()) &&
+        incoming().id == facilityId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        (incoming().memberId == '' || existsAfter(/databases/$(database)/documents/members/$(incoming().memberId)));
+      allow update: if isVerified() &&
+        isValidId(facilityId) &&
+        isValidFacility(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'memberId', 'ownerUid', 'recipientName', 'recipientMobile',
+          'type', 'purpose', 'principalAmount', 'profitRatePercent',
+          'expectedProfit', 'totalRepayable', 'paidPrincipal', 'paidProfit',
+          'installmentCount', 'installmentAmount', 'startDate', 'dueDate',
+          'status', 'notes', 'updatedAt'
+        ]) &&
+        isAdmin();
+      allow delete: if isAdmin() && isValidId(facilityId);
+    }
+
+    // Installment payments (strictly isolated to ownerUid or admins)
+    match /installments/{installmentId} {
+      allow get: if isVerified() && isValidId(installmentId) && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerified() && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerified() &&
+        isValidId(installmentId) &&
+        isValidInstallment(incoming()) &&
+        incoming().id == installmentId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        existsAfter(/databases/$(database)/documents/facilities/$(incoming().facilityId));
+      allow update: if isVerified() &&
+        isValidId(installmentId) &&
+        isValidInstallment(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().facilityId == existing().facilityId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'ownerUid', 'recipientName', 'facilityType', 'installmentNo',
+          'principalPart', 'profitPart', 'totalAmount', 'date',
+          'method', 'note', 'receiptNo', 'updatedAt'
+        ]) &&
+        isAdmin();
+      allow delete: if isAdmin() && isValidId(installmentId);
+    }
+
+    // Society-wide income/expense cashbook (strictly Admin / Super Admin ONLY)
+    match /ledger/{entryId} {
+      allow get: if isAdmin() && isValidId(entryId);
+      allow list: if isAdmin();
+      allow create: if isVerified() &&
+        isValidId(entryId) &&
+        isValidLedgerEntry(incoming()) &&
+        incoming().id == entryId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isVerified() &&
+        isValidId(entryId) &&
+        isValidLedgerEntry(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'type', 'category', 'title', 'amount', 'date', 'referenceId', 'note', 'updatedAt'
+        ]) &&
+        isAdmin();
+      allow delete: if isAdmin() && isValidId(entryId);
+    }
+
+    // Monthly public notices (non-PII announcements readable by verified users, writable by admins)
+    match /notices/{noticeId} {
+      allow get: if isVerified() && isValidId(noticeId);
+      allow list: if isVerified();
+      allow create: if isVerified() &&
+        isValidId(noticeId) &&
+        isValidNotice(incoming()) &&
+        incoming().id == noticeId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isVerified() &&
+        isValidId(noticeId) &&
+        isValidNotice(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'month', 'date', 'body', 'author', 'pinned', 'updatedAt'
+        ]) &&
+        isAdmin();
+      allow delete: if isAdmin() && isValidId(noticeId);
+    }
+  }
+}

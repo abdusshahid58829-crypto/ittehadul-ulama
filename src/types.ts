@@ -16,7 +16,6 @@ export interface UserAccount {
   phone: string;
   email: string;
   role: UserRole;
-  passwordHash: string;
   createdAt: string;
   linkedMemberId?: string;
 }
@@ -47,6 +46,7 @@ export interface MemberApplication {
 export interface Member {
   id: string;
   memberNo: string;
+  ownerUid?: string;
   name: string;
   fatherOrHusband?: string;
   address: string;
@@ -66,6 +66,7 @@ export type ContributionKind = 'monthly_due' | 'donation';
 export interface Contribution {
   id: string;
   memberId?: string;
+  ownerUid?: string;
   memberName: string;
   kind: ContributionKind;
   month: string; // YYYY-MM (used for monthly dues, optional label for donations)
@@ -82,6 +83,7 @@ export type FacilityStatus = 'active' | 'completed';
 export interface QarzInvestment {
   id: string;
   memberId?: string;
+  ownerUid?: string;
   recipientName: string;
   recipientMobile: string;
   type: FacilityType;
@@ -103,6 +105,7 @@ export interface QarzInvestment {
 export interface InstallmentPayment {
   id: string;
   facilityId: string;
+  ownerUid?: string;
   recipientName: string;
   facilityType: FacilityType;
   installmentNo: number;

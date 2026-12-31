@@ -210,6 +210,7 @@ export function MembersView({
     const saved: Member = {
       id: editingMember ? editingMember.id : generateId('mem'),
       memberNo: nextNo,
+      ownerUid: editingMember?.ownerUid,
       name: form.name.trim(),
       fatherOrHusband: form.fatherOrHusband.trim() || undefined,
       address: form.address.trim(),

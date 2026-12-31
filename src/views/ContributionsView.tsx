@@ -123,6 +123,7 @@ export function ContributionsView({
     const entry: Contribution = {
       id: generateId('con'),
       memberId: selectedMem?.id,
+      ownerUid: selectedMem?.ownerUid,
       memberName: donorName,
       kind,
       month: month || getCurrentMonthISO(),

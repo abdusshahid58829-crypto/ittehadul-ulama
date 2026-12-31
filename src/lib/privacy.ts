@@ -6,7 +6,6 @@ import type {
   QarzInvestment,
   UserAccount,
 } from '../types';
-import { normalizeDigits } from './format';
 
 export interface PrivateMemberScope {
   member: Member | null;
@@ -21,6 +20,9 @@ export function resolveMemberForUser(
   members: Member[],
   applications: MemberApplication[]
 ): Member | null {
+  const byOwner = members.find((m) => m.ownerUid === user.id);
+  if (byOwner) return byOwner;
+
   if (user.linkedMemberId) {
     const byId = members.find((m) => m.id === user.linkedMemberId);
     if (byId) return byId;
@@ -32,12 +34,6 @@ export function resolveMemberForUser(
   if (approvedApp?.linkedMemberId) {
     const byApp = members.find((m) => m.id === approvedApp.linkedMemberId);
     if (byApp) return byApp;
-  }
-
-  const cleanPhone = normalizeDigits(user.phone);
-  if (cleanPhone.length >= 10) {
-    const byPhone = members.find((m) => normalizeDigits(m.mobile) === cleanPhone);
-    if (byPhone) return byPhone;
   }
 
   return null;
@@ -67,10 +63,16 @@ export function getPrivateMemberScope(
     };
   }
 
-  const myContributions = contributions.filter((c) => c.memberId === member.id);
-  const myFacilities = facilities.filter((f) => f.memberId === member.id);
+  const myContributions = contributions.filter(
+    (c) => c.ownerUid === user.id || c.memberId === member.id
+  );
+  const myFacilities = facilities.filter(
+    (f) => f.ownerUid === user.id || f.memberId === member.id
+  );
   const myFacilityIds = new Set(myFacilities.map((f) => f.id));
-  const myInstallments = installments.filter((i) => myFacilityIds.has(i.facilityId));
+  const myInstallments = installments.filter(
+    (i) => i.ownerUid === user.id || myFacilityIds.has(i.facilityId)
+  );
 
   return {
     member,

@@ -115,6 +115,7 @@ export function InstallmentsView({
     const payment: InstallmentPayment = {
       id: generateId('ins'),
       facilityId: selectedFacility.id,
+      ownerUid: selectedFacility.ownerUid,
       recipientName: selectedFacility.recipientName,
       facilityType: selectedFacility.type,
       installmentNo: existingCount + 1,

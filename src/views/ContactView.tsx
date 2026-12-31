@@ -11,11 +11,10 @@ import {
   ShieldCheck,
   Trash2,
   Upload,
-  UserPlus,
 } from 'lucide-react';
 import type { AppData, SocietyProfile, UserAccount, UserRole } from '../types';
 import { exportBackupJSON } from '../lib/storage';
-import { generateId, hashPassword, normalizeDigits } from '../lib/format';
+import { OWNER_EMAIL } from '../lib/firebase';
 import { getRoleLabel, getShortRoleLabel } from '../lib/roles';
 import { BottomSheet } from '../components/BottomSheet';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -32,7 +31,6 @@ interface ContactViewProps {
   onImportBackup: (imported: AppData) => void;
   onResetSampleData: () => void;
   onClearAllData: () => void;
-  onAddUser: (user: UserAccount) => void;
   onUpdateUserRole: (userId: string, role: UserRole) => void;
   onDeleteUser: (userId: string) => void;
   onLogout: () => void;
@@ -49,7 +47,6 @@ export function ContactView({
   onImportBackup,
   onResetSampleData,
   onClearAllData,
-  onAddUser,
   onUpdateUserRole,
   onDeleteUser,
   onLogout,
@@ -61,12 +58,6 @@ export function ContactView({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [resetConfirm, setResetConfirm] = useState(false);
   const [clearConfirm, setClearConfirm] = useState(false);
-  const [userFormOpen, setUserFormOpen] = useState(false);
-  const [newUserName, setNewUserName] = useState('');
-  const [newUserPhone, setNewUserPhone] = useState('');
-  const [newUserPassword, setNewUserPassword] = useState('');
-  const [newUserRole, setNewUserRole] = useState<UserRole>('admin');
-  const [newUserError, setNewUserError] = useState<string | null>(null);
   const [deleteUserTarget, setDeleteUserTarget] = useState<UserAccount | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -84,36 +75,6 @@ export function ContactView({
     onUpdateSociety(draft);
     setEditOpen(false);
     setFeedback('সমিতির যোগাযোগ ও তথ্য সফলভাবে হালনাগাদ হয়েছে।');
-    setTimeout(() => setFeedback(null), 3000);
-  };
-
-  const handleCreateUser = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!isSuperAdmin) return;
-    setNewUserError(null);
-    const cleanPhone = normalizeDigits(newUserPhone.trim());
-    if (!newUserName.trim()) return setNewUserError('পূর্ণ নাম লিখুন।');
-    if (cleanPhone.length < 10) return setNewUserError('সঠিক মোবাইল নম্বর দিন (কমপক্ষে ১০ সংখ্যা)।');
-    if (newUserPassword.length < 4) return setNewUserError('পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।');
-    if (data.users.some((u) => normalizeDigits(u.phone) === cleanPhone)) {
-      return setNewUserError('এই মোবাইল নম্বর দিয়ে আগেই অ্যাকাউন্ট আছে।');
-    }
-    const passwordHash = await hashPassword(newUserPassword);
-    onAddUser({
-      id: generateId('usr'),
-      name: newUserName.trim(),
-      phone: cleanPhone,
-      email: '',
-      role: newUserRole,
-      passwordHash,
-      createdAt: new Date().toISOString(),
-    });
-    setUserFormOpen(false);
-    setNewUserName('');
-    setNewUserPhone('');
-    setNewUserPassword('');
-    setNewUserRole('admin');
-    setFeedback(`নতুন ${getShortRoleLabel(newUserRole)} অ্যাকাউন্ট তৈরি হয়েছে।`);
     setTimeout(() => setFeedback(null), 3000);
   };
 
@@ -300,27 +261,14 @@ export function ContactView({
 
           {isSuperAdmin && (
             <section className="space-y-3 rounded-2xl border border-[#DEE6E2] bg-white p-5">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h2 className="flex items-center gap-1.5 text-base font-semibold text-[#11221C]">
-                    <ShieldCheck className="h-4 w-4 text-[#0F5C46]" />
-                    <span>অ্যাডমিন ও অনুমতি</span>
-                  </h2>
-                  <p className="mt-0.5 text-xs text-[#52645D]">
-                    কে লিখতে পারবে তা এখান থেকে নির্ধারণ করুন
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNewUserError(null);
-                    setUserFormOpen(true);
-                  }}
-                  className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-lg bg-[#E9F3EF] px-3 text-xs font-semibold text-[#0F5C46] hover:bg-[#DCEBE5]"
-                >
-                  <UserPlus className="h-3.5 w-3.5" />
-                  <span>যোগ করুন</span>
-                </button>
+              <div>
+                <h2 className="flex items-center gap-1.5 text-base font-semibold text-[#11221C]">
+                  <ShieldCheck className="h-4 w-4 text-[#0F5C46]" />
+                  <span>অ্যাডমিন ও অনুমতি</span>
+                </h2>
+                <p className="mt-0.5 text-xs text-[#52645D]">
+                  কেউ Google দিয়ে একবার প্রবেশ করলে তার নাম এখানে আসবে; এখান থেকে অ্যাডমিন বা সুপার অ্যাডমিন করতে পারবেন।
+                </p>
               </div>
 
               <div className="divide-y divide-[#E9EFEC]">
@@ -329,20 +277,24 @@ export function ContactView({
                 ) : (
                   data.users.map((u) => {
                     const isSelf = u.id === currentUserId;
+                    const isOwner = u.email.toLowerCase() === OWNER_EMAIL;
                     const isLastSuper = u.role === 'super_admin' && superAdminCount <= 1;
+                    const locked = isSelf || isOwner || isLastSuper;
                     return (
                       <div key={u.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
                         <div className="min-w-0">
                           <p className="truncate text-sm font-semibold text-[#11221C]">
                             {u.name} {isSelf ? '(আপনি)' : ''}
                           </p>
-                          <p className="font-mono text-xs text-[#52645D] tabular-nums">{u.phone}</p>
+                          <p className="truncate text-xs text-[#52645D]">
+                            {u.email || u.phone}
+                          </p>
                         </div>
                         <div className="flex items-center gap-1.5">
                           <select
                             aria-label={`${u.name}-এর অনুমতি`}
                             value={u.role}
-                            disabled={isSelf || isLastSuper}
+                            disabled={locked}
                             onChange={(e) => {
                               const role = e.target.value as UserRole;
                               onUpdateUserRole(u.id, role);
@@ -355,7 +307,7 @@ export function ContactView({
                             <option value="admin">অ্যাডমিন</option>
                             <option value="super_admin">সুপার অ্যাডমিন</option>
                           </select>
-                          {!isSelf && !isLastSuper && (
+                          {!locked && (
                             <button
                               type="button"
                               onClick={() => setDeleteUserTarget(u)}
@@ -593,70 +545,6 @@ export function ContactView({
           setFeedback('সব পুরনো ও নমুনা তথ্য মুছে ফেলা হয়েছে। এখন নিজের তথ্য যুক্ত করুন।');
         }}
       />
-
-      {/* Super Admin: Add User / Admin Sheet */}
-      <BottomSheet
-        open={userFormOpen}
-        onClose={() => setUserFormOpen(false)}
-        title="নতুন ব্যবহারকারী / অ্যাডমিন যোগ"
-        subtitle="সদস্যরা শুধু দেখবেন; অ্যাডমিন ও সুপার অ্যাডমিন লিখতে পারবেন"
-      >
-        <form onSubmit={handleCreateUser} className="space-y-3.5">
-          {newUserError && (
-            <div className="rounded-xl border border-[#E5C1C1] bg-[#FAEEEE] px-3.5 py-2.5 text-sm text-[#9F2B2B]">
-              {newUserError}
-            </div>
-          )}
-          <div>
-            <label className="mb-1 block text-sm font-medium">পূর্ণ নাম *</label>
-            <input
-              type="text"
-              value={newUserName}
-              onChange={(e) => setNewUserName(e.target.value)}
-              placeholder="যেমন: মাওলানা মাহমুদ"
-              className="min-h-[44px] w-full rounded-xl border border-[#D4DFDA] px-3.5 text-sm"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-sm font-medium">মোবাইল নম্বর *</label>
-            <input
-              type="tel"
-              value={newUserPhone}
-              onChange={(e) => setNewUserPhone(e.target.value)}
-              placeholder="01XXXXXXXXX"
-              className="min-h-[44px] w-full rounded-xl border border-[#D4DFDA] px-3.5 font-mono text-sm"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-sm font-medium">পাসওয়ার্ড *</label>
-            <input
-              type="password"
-              value={newUserPassword}
-              onChange={(e) => setNewUserPassword(e.target.value)}
-              placeholder="কমপক্ষে ৪ অক্ষর"
-              className="min-h-[44px] w-full rounded-xl border border-[#D4DFDA] px-3.5 text-sm"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-sm font-medium">অনুমতির ধরন</label>
-            <select
-              value={newUserRole}
-              onChange={(e) => setNewUserRole(e.target.value as UserRole)}
-              className="min-h-[44px] w-full rounded-xl border border-[#D4DFDA] bg-white px-3.5 text-sm"
-            >
-              <option value="admin">অ্যাডমিন (লিখতে ও সম্পাদনা করতে পারবেন)</option>
-              <option value="super_admin">সুপার অ্যাডমিন (পূর্ণ ক্ষমতা ও অনুমতি নিয়ন্ত্রণ)</option>
-              <option value="member">সদস্য (শুধু দেখতে পারবেন)</option>
-            </select>
-          </div>
-          <button
-            type="submit"
-            className="min-h-[48px] w-full rounded-xl bg-[#0F5C46] px-4 text-sm font-semibold text-white hover:bg-[#0B4736]"
-          >
-            অ্যাকাউন্ট তৈরি করুন
-          </button>
-        </form>
-      </BottomSheet>
 
       <ConfirmDialog
         open={Boolean(deleteUserTarget)}

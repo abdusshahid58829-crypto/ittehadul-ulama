@@ -113,6 +113,7 @@ export function InvestmentsView({
     const newFacility: QarzInvestment = {
       id: generateId('fac'),
       memberId: selectedMem?.id,
+      ownerUid: selectedMem?.ownerUid,
       recipientName: finalName,
       recipientMobile: finalMobile,
       type,

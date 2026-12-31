@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { collection, doc, limit, onSnapshot, query, where } from 'firebase/firestore';
 import {
   Bell,
   BookOpen,
@@ -26,14 +28,47 @@ import type {
   UserRole,
 } from './types';
 import {
-  clearAllAppData,
-  loadAppData,
-  loadSessionUserId,
-  resetToSampleData,
-  saveAppData,
-  saveSessionUserId,
-} from './lib/storage';
-import { generateId, getTodayISO, normalizeDigits } from './lib/format';
+  OWNER_EMAIL,
+  OperationType,
+  auth,
+  db,
+  handleFirestoreError,
+  isQuotaExceededError,
+} from './lib/firebase';
+import {
+  EMPTY_SOCIETY_PROFILE,
+  addContributionAtomic,
+  addFacilityAtomic,
+  addLedgerEntry,
+  approveApplicationAtomic,
+  clearAllCloudData,
+  deleteContributionAtomic,
+  deleteFacilityAtomic,
+  deleteInstallmentAtomic,
+  deleteLedgerEntry,
+  deleteMember,
+  deleteNotice,
+  deleteUserAccount,
+  ensureUserProfile,
+  importCloudDataset,
+  mapApplicationDoc,
+  mapContributionDoc,
+  mapFacilityDoc,
+  mapInstallmentDoc,
+  mapLedgerDoc,
+  mapMemberDoc,
+  mapNoticeDoc,
+  mapSettingsDoc,
+  mapUserDoc,
+  recordInstallmentAtomic,
+  rejectApplication,
+  saveMember,
+  saveNotice,
+  saveSocietySettings,
+  submitApplication,
+  updateUserRole,
+} from './lib/firestoreStore';
+import { resetToSampleData } from './lib/storage';
 import { getPrivateMemberScope } from './lib/privacy';
 import { canWriteRole, getRoleLabel, getShortRoleLabel, isSuperAdminRole } from './lib/roles';
 import { AppLogo } from './components/AppLogo';
@@ -62,30 +97,250 @@ const NAV_ITEMS: { id: RouteId; label: string; shortLabel: string; icon: typeof 
 ];
 
 export default function App() {
-  const [data, setData] = useState<AppData>(() => loadAppData());
-  const [sessionUserId, setSessionUserId] = useState<string | null>(() => loadSessionUserId());
+  const [authReady, setAuthReady] = useState(false);
+  const [currentUid, setCurrentUid] = useState<string | null>(null);
+  const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+
+  const [users, setUsers] = useState<UserAccount[]>([]);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [applications, setApplications] = useState<MemberApplication[]>([]);
+  const [contributions, setContributions] = useState<Contribution[]>([]);
+  const [facilities, setFacilities] = useState<QarzInvestment[]>([]);
+  const [installments, setInstallments] = useState<InstallmentPayment[]>([]);
+  const [ledger, setLedger] = useState<LedgerEntry[]>([]);
+  const [notices, setNotices] = useState<NoticeItem[]>([]);
+  const [society, setSociety] = useState<SocietyProfile>(EMPTY_SOCIETY_PROFILE);
+
   const [route, setRoute] = useState<RouteId>('home');
   const [moreOpen, setMoreOpen] = useState(false);
-
   const [openMemberCreate, setOpenMemberCreate] = useState(false);
   const [openMemberApps, setOpenMemberApps] = useState(false);
   const [preselectedFacilityId, setPreselectedFacilityId] = useState<string | null>(null);
 
+  const reportError = useCallback((err: unknown) => {
+    if (isQuotaExceededError(err)) {
+      setCloudError('আজকের ফ্রি ডেটাবেস সীমা পূর্ণ হয়েছে। আগামীকাল পুনরায় চালু হবে।');
+    } else {
+      setCloudError('ক্লাউড ডেটাবেসে সংরক্ষণে সমস্যা হয়েছে। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।');
+    }
+    setTimeout(() => setCloudError(null), 5000);
+  }, []);
+
+  const runAction = useCallback(
+    async (task: () => Promise<void>) => {
+      try {
+        await task();
+      } catch (err) {
+        reportError(err);
+      }
+    },
+    [reportError]
+  );
+
+  // 1. Auth readiness gate & automatic user profile bootstrap
   useEffect(() => {
-    saveAppData(data);
-  }, [data]);
+    let active = true;
+    const unsub = onAuthStateChanged(auth, async (fbUser) => {
+      if (!active) return;
+      if (!fbUser) {
+        setCurrentUid(null);
+        setCurrentUser(null);
+        setUsers([]);
+        setMembers([]);
+        setApplications([]);
+        setContributions([]);
+        setFacilities([]);
+        setInstallments([]);
+        setLedger([]);
+        setNotices([]);
+        setAuthReady(true);
+        return;
+      }
+      setCurrentUid(fbUser.uid);
+      try {
+        const profile = await ensureUserProfile(fbUser);
+        if (active) {
+          setCurrentUser(profile);
+        }
+      } catch (err) {
+        if (active) reportError(err);
+      } finally {
+        if (active) setAuthReady(true);
+      }
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [reportError]);
 
-  const currentUser = useMemo(() => {
-    if (!sessionUserId) return null;
-    return data.users.find((u) => u.id === sessionUserId) ?? null;
-  }, [sessionUserId, data.users]);
+  // 2. Keep currentUser profile live-synced (single doc read)
+  useEffect(() => {
+    if (!authReady || !currentUid) return;
+    const unsub = onSnapshot(
+      doc(db, 'users', currentUid),
+      (snap) => {
+        if (snap.exists()) {
+          setCurrentUser(mapUserDoc(snap.id, snap.data()));
+        }
+      },
+      (error) => handleFirestoreError(error, OperationType.GET, `users/${currentUid}`)
+    );
+    return unsub;
+  }, [authReady, currentUid]);
 
-  const canWrite = currentUser ? canWriteRole(currentUser.role) : false;
-  const isSuperAdmin = currentUser ? isSuperAdminRole(currentUser.role) : false;
+  const role = currentUser?.role ?? 'member';
+  const canWrite = currentUser ? canWriteRole(role) : false;
+  const isSuperAdmin = currentUser ? isSuperAdminRole(role) : false;
+
+  // 3. Public settings & notices (readable by all verified users)
+  useEffect(() => {
+    if (!authReady || !currentUid) return;
+    const unsubSettings = onSnapshot(
+      doc(db, 'settings', 'public'),
+      (snap) => {
+        if (snap.exists()) {
+          setSociety(mapSettingsDoc(snap.data()));
+        } else {
+          setSociety(EMPTY_SOCIETY_PROFILE);
+        }
+      },
+      (error) => handleFirestoreError(error, OperationType.GET, 'settings/public')
+    );
+
+    const unsubNotices = onSnapshot(
+      query(collection(db, 'notices'), limit(100)),
+      (snap) => setNotices(snap.docs.map((d) => mapNoticeDoc(d.id, d.data()))),
+      (error) => handleFirestoreError(error, OperationType.LIST, 'notices')
+    );
+
+    return () => {
+      unsubSettings();
+      unsubNotices();
+    };
+  }, [authReady, currentUid]);
+
+  // 4. Role-strict live listeners (Admin gets full collections; Member gets strictly own docs)
+  useEffect(() => {
+    if (!authReady || !currentUid || !currentUser) return;
+
+    const unsubs: (() => void)[] = [];
+
+    if (canWrite) {
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'users'), limit(500)),
+          (snap) => setUsers(snap.docs.map((d) => mapUserDoc(d.id, d.data()))),
+          (error) => handleFirestoreError(error, OperationType.LIST, 'users')
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'members'), limit(500)),
+          (snap) => setMembers(snap.docs.map((d) => mapMemberDoc(d.id, d.data()))),
+          (error) => handleFirestoreError(error, OperationType.LIST, 'members')
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'applications'), limit(300)),
+          (snap) => setApplications(snap.docs.map((d) => mapApplicationDoc(d.id, d.data()))),
+          (error) => handleFirestoreError(error, OperationType.LIST, 'applications')
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'contributions'), limit(500)),
+          (snap) => setContributions(snap.docs.map((d) => mapContributionDoc(d.id, d.data()))),
+          (error) => handleFirestoreError(error, OperationType.LIST, 'contributions')
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'facilities'), limit(300)),
+          (snap) => setFacilities(snap.docs.map((d) => mapFacilityDoc(d.id, d.data()))),
+          (error) => handleFirestoreError(error, OperationType.LIST, 'facilities')
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'installments'), limit(500)),
+          (snap) => setInstallments(snap.docs.map((d) => mapInstallmentDoc(d.id, d.data()))),
+          (error) => handleFirestoreError(error, OperationType.LIST, 'installments')
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'ledger'), limit(500)),
+          (snap) => setLedger(snap.docs.map((d) => mapLedgerDoc(d.id, d.data()))),
+          (error) => handleFirestoreError(error, OperationType.LIST, 'ledger')
+        )
+      );
+    } else {
+      // Strictly scoped member queries — NEVER reads users, ledger, or other members' records
+      setUsers([]);
+      setLedger([]);
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'applications'), where('userId', '==', currentUid), limit(20)),
+          (snap) => setApplications(snap.docs.map((d) => mapApplicationDoc(d.id, d.data()))),
+          (error) => handleFirestoreError(error, OperationType.LIST, 'applications')
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'members'), where('ownerUid', '==', currentUid), limit(5)),
+          (snap) => setMembers(snap.docs.map((d) => mapMemberDoc(d.id, d.data()))),
+          (error) => handleFirestoreError(error, OperationType.LIST, 'members')
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'contributions'), where('ownerUid', '==', currentUid), limit(200)),
+          (snap) => setContributions(snap.docs.map((d) => mapContributionDoc(d.id, d.data()))),
+          (error) => handleFirestoreError(error, OperationType.LIST, 'contributions')
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'facilities'), where('ownerUid', '==', currentUid), limit(50)),
+          (snap) => setFacilities(snap.docs.map((d) => mapFacilityDoc(d.id, d.data()))),
+          (error) => handleFirestoreError(error, OperationType.LIST, 'facilities')
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'installments'), where('ownerUid', '==', currentUid), limit(200)),
+          (snap) => setInstallments(snap.docs.map((d) => mapInstallmentDoc(d.id, d.data()))),
+          (error) => handleFirestoreError(error, OperationType.LIST, 'installments')
+        )
+      );
+    }
+
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [authReady, currentUid, currentUser?.id, canWrite]);
+
+  const data: AppData = useMemo(
+    () => ({
+      users,
+      members,
+      applications,
+      contributions,
+      facilities,
+      installments,
+      ledger,
+      notices,
+      society,
+    }),
+    [users, members, applications, contributions, facilities, installments, ledger, notices, society]
+  );
 
   const pendingApplicationsCount = useMemo(
-    () => data.applications.filter((a) => a.status === 'pending').length,
-    [data.applications]
+    () => applications.filter((a) => a.status === 'pending').length,
+    [applications]
   );
 
   const navigate = useCallback((next: RouteId) => {
@@ -94,371 +349,202 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  const handleAuthenticated = (
-    user: UserAccount,
-    isNewUser: boolean,
-    application?: MemberApplication
-  ) => {
-    if (isNewUser) {
-      setData((prev) => ({
-        ...prev,
-        users: [...prev.users, user],
-        applications: application ? [application, ...prev.applications] : prev.applications,
-      }));
-    }
-    setSessionUserId(user.id);
-    saveSessionUserId(user.id);
-    setRoute('home');
-  };
-
-  const handleLogout = () => {
-    setSessionUserId(null);
-    saveSessionUserId(null);
+  const handleLogout = async () => {
     setMoreOpen(false);
+    await signOut(auth);
   };
 
+  // --- Member Application Actions ---
   const handleSubmitMemberApplication = (application: MemberApplication) => {
     if (!currentUser) return;
-    const safeApp: MemberApplication = {
-      ...application,
-      userId: currentUser.id,
-      status: 'pending',
-      linkedMemberId: undefined,
-      reviewedAt: undefined,
-      reviewedBy: undefined,
-      rejectReason: undefined,
-    };
-    setData((prev) => ({
-      ...prev,
-      applications: [safeApp, ...prev.applications],
-    }));
+    void runAction(() =>
+      submitApplication({
+        ...application,
+        userId: currentUser.id,
+        status: 'pending',
+        linkedMemberId: undefined,
+        reviewedAt: undefined,
+        reviewedBy: undefined,
+        rejectReason: undefined,
+      })
+    );
   };
 
   const handleApproveApplication = (app: MemberApplication, monthlyDueAmount: number) => {
     if (!canWrite) return;
-    setData((prev) => {
-      const memberId = generateId('mem');
-      const memberNo = `AM-${String(prev.members.length + 1).padStart(3, '0')}`;
-      const newMember: Member = {
-        id: memberId,
-        memberNo,
-        name: app.name,
-        fatherOrHusband: app.fatherOrHusband,
-        address: app.address,
-        nomineeName: app.nomineeName,
-        nomineeRelation: app.nomineeRelation,
-        nomineeAddress: app.nomineeAddress,
-        nid: app.nid,
-        mobile: app.mobile,
+    void runAction(() =>
+      approveApplicationAtomic(
+        app,
         monthlyDueAmount,
-        joinDate: getTodayISO(),
-        status: 'active',
-        notes: app.notes,
-      };
-      return {
-        ...prev,
-        members: [newMember, ...prev.members],
-        applications: prev.applications.map((a) =>
-          a.id === app.id
-            ? {
-                ...a,
-                status: 'approved',
-                monthlyDueAmount,
-                reviewedAt: getTodayISO(),
-                reviewedBy: currentUser?.name ?? 'অ্যাডমিন',
-                linkedMemberId: memberId,
-              }
-            : a
-        ),
-        users: prev.users.map((u) =>
-          u.id === app.userId ? { ...u, linkedMemberId: memberId } : u
-        ),
-      };
-    });
+        currentUser?.name ?? 'অ্যাডমিন',
+        members.length
+      )
+    );
   };
 
   const handleRejectApplication = (appId: string, reason: string) => {
     if (!canWrite) return;
-    setData((prev) => ({
-      ...prev,
-      applications: prev.applications.map((a) =>
-        a.id === appId
-          ? {
-              ...a,
-              status: 'rejected',
-              rejectReason: reason || undefined,
-              reviewedAt: getTodayISO(),
-              reviewedBy: currentUser?.name ?? 'অ্যাডমিন',
-            }
-          : a
-      ),
-    }));
+    void runAction(() => rejectApplication(appId, reason, currentUser?.name ?? 'অ্যাডমিন'));
   };
 
   // --- Member CRUD ---
   const handleSaveMember = (member: Member, isNew: boolean) => {
     if (!canWrite) return;
-    const cleanPhone = normalizeDigits(member.mobile);
-    setData((prev) => ({
-      ...prev,
-      members: isNew
-        ? [member, ...prev.members]
-        : prev.members.map((m) => (m.id === member.id ? member : m)),
-      users: prev.users.map((u) =>
-        !u.linkedMemberId && normalizeDigits(u.phone) === cleanPhone
-          ? { ...u, linkedMemberId: member.id }
-          : u
-      ),
-    }));
+    void runAction(() => saveMember(member, isNew));
   };
 
   const handleDeleteMember = (memberId: string) => {
     if (!canWrite) return;
-    setData((prev) => ({
-      ...prev,
-      members: prev.members.filter((m) => m.id !== memberId),
-    }));
+    void runAction(() => deleteMember(memberId));
   };
 
   // --- Contributions + Ledger sync ---
   const handleAddContribution = (entry: Contribution) => {
     if (!canWrite) return;
-    const ledgerRow: LedgerEntry = {
-      id: generateId('led'),
-      type: 'income',
-      category: entry.kind === 'monthly_due' ? 'মাসিক চাঁদা' : 'অনুদান',
-      title: `${entry.kind === 'monthly_due' ? 'মাসিক চাঁদা আদায়' : 'অনুদান'} — ${entry.memberName}`,
-      amount: entry.amount,
-      date: entry.date,
-      referenceId: entry.id,
-      note: entry.note,
-    };
-    setData((prev) => ({
-      ...prev,
-      contributions: [entry, ...prev.contributions],
-      ledger: [ledgerRow, ...prev.ledger],
-    }));
+    void runAction(() => addContributionAtomic(entry));
   };
 
   const handleDeleteContribution = (id: string) => {
     if (!canWrite) return;
-    setData((prev) => ({
-      ...prev,
-      contributions: prev.contributions.filter((c) => c.id !== id),
-      ledger: prev.ledger.filter((l) => l.referenceId !== id),
-    }));
+    void runAction(() => deleteContributionAtomic(id, ledger));
   };
 
   // --- Qarz-e-Hasana & Investment + Ledger sync ---
   const handleAddFacility = (facility: QarzInvestment) => {
     if (!canWrite) return;
-    const ledgerRow: LedgerEntry = {
-      id: generateId('led'),
-      type: 'expense',
-      category: facility.type === 'qarz' ? 'কর্জে হাসানা বিতরণ' : 'বিনিয়োগ বিতরণ',
-      title: `${facility.type === 'qarz' ? 'কর্জে হাসানা প্রদান' : 'বিনিয়োগ প্রদান'} — ${facility.recipientName}`,
-      amount: facility.principalAmount,
-      date: facility.startDate,
-      referenceId: facility.id,
-      note: facility.purpose,
-    };
-    setData((prev) => ({
-      ...prev,
-      facilities: [facility, ...prev.facilities],
-      ledger: [ledgerRow, ...prev.ledger],
-    }));
+    void runAction(() => addFacilityAtomic(facility));
   };
 
   const handleDeleteFacility = (id: string) => {
     if (!canWrite) return;
-    setData((prev) => {
-      const linkedInsIds = new Set(
-        prev.installments.filter((i) => i.facilityId === id).map((i) => i.id)
-      );
-      return {
-        ...prev,
-        facilities: prev.facilities.filter((f) => f.id !== id),
-        installments: prev.installments.filter((i) => i.facilityId !== id),
-        ledger: prev.ledger.filter((l) => l.referenceId !== id && !linkedInsIds.has(l.referenceId ?? '')),
-      };
-    });
+    void runAction(() => deleteFacilityAtomic(id, installments, ledger));
   };
 
   // --- Installments + Facility progress + Ledger sync ---
   const handleRecordInstallment = (payment: InstallmentPayment) => {
     if (!canWrite) return;
-    const ledgerRow: LedgerEntry = {
-      id: generateId('led'),
-      type: 'income',
-      category: payment.profitPart > 0 ? 'বিনিয়োগ মুনাফা' : 'কিস্তি আদায়',
-      title: `${payment.facilityType === 'qarz' ? 'কিস্তি আদায়' : 'কিস্তি ও মুনাফা আদায়'} — ${payment.recipientName}`,
-      amount: payment.totalAmount,
-      date: payment.date,
-      referenceId: payment.id,
-      note: payment.note,
-    };
-    setData((prev) => ({
-      ...prev,
-      installments: [payment, ...prev.installments],
-      facilities: prev.facilities.map((f) => {
-        if (f.id !== payment.facilityId) return f;
-        const paidPrincipal = f.paidPrincipal + payment.principalPart;
-        const paidProfit = f.paidProfit + payment.profitPart;
-        const completed = paidPrincipal + paidProfit >= f.totalRepayable;
-        return {
-          ...f,
-          paidPrincipal,
-          paidProfit,
-          status: completed ? 'completed' : 'active',
-        };
-      }),
-      ledger: [ledgerRow, ...prev.ledger],
-    }));
+    const fac = facilities.find((f) => f.id === payment.facilityId);
+    if (!fac) return;
+    void runAction(() => recordInstallmentAtomic(payment, fac));
   };
 
   const handleDeleteInstallment = (id: string) => {
     if (!canWrite) return;
-    setData((prev) => {
-      const target = prev.installments.find((i) => i.id === id);
-      if (!target) return prev;
-      return {
-        ...prev,
-        installments: prev.installments.filter((i) => i.id !== id),
-        facilities: prev.facilities.map((f) => {
-          if (f.id !== target.facilityId) return f;
-          const paidPrincipal = Math.max(0, f.paidPrincipal - target.principalPart);
-          const paidProfit = Math.max(0, f.paidProfit - target.profitPart);
-          return {
-            ...f,
-            paidPrincipal,
-            paidProfit,
-            status: paidPrincipal + paidProfit >= f.totalRepayable ? 'completed' : 'active',
-          };
-        }),
-        ledger: prev.ledger.filter((l) => l.referenceId !== id),
-      };
-    });
+    const target = installments.find((i) => i.id === id);
+    if (!target) return;
+    const fac = facilities.find((f) => f.id === target.facilityId);
+    void runAction(() => deleteInstallmentAtomic(target, fac, ledger));
   };
 
   // --- Ledger manual entries ---
   const handleAddLedger = (entry: LedgerEntry) => {
     if (!canWrite) return;
-    setData((prev) => ({ ...prev, ledger: [entry, ...prev.ledger] }));
+    void runAction(() => addLedgerEntry(entry));
   };
 
   const handleDeleteLedger = (id: string) => {
     if (!canWrite) return;
-    setData((prev) => ({ ...prev, ledger: prev.ledger.filter((l) => l.id !== id) }));
+    void runAction(() => deleteLedgerEntry(id));
   };
 
   // --- Notices ---
   const handleSaveNotice = (notice: NoticeItem, isNew: boolean) => {
     if (!canWrite) return;
-    setData((prev) => ({
-      ...prev,
-      notices: isNew
-        ? [notice, ...prev.notices]
-        : prev.notices.map((n) => (n.id === notice.id ? notice : n)),
-    }));
+    void runAction(() => saveNotice(notice, isNew));
   };
 
   const handleDeleteNotice = (id: string) => {
     if (!canWrite) return;
-    setData((prev) => ({ ...prev, notices: prev.notices.filter((n) => n.id !== id) }));
+    void runAction(() => deleteNotice(id));
   };
 
   // --- Society Settings / Backup / Super Admin Controls ---
-  const handleUpdateSociety = (society: SocietyProfile) => {
+  const handleUpdateSociety = (profile: SocietyProfile) => {
     if (!canWrite) return;
-    setData((prev) => ({ ...prev, society }));
+    void runAction(() => saveSocietySettings(profile));
   };
 
   const handleImportBackup = (imported: AppData) => {
     if (!isSuperAdmin) return;
-    setData(imported);
+    void runAction(() => importCloudDataset(imported));
   };
 
   const handleResetSample = () => {
     if (!isSuperAdmin) return;
     const fresh = resetToSampleData();
-    setData((prev) => ({ ...fresh, users: prev.users }));
+    void runAction(() => importCloudDataset(fresh));
   };
 
   const handleClearAll = () => {
     if (!isSuperAdmin) return;
-    setData((prev) => clearAllAppData(prev));
+    void runAction(() => clearAllCloudData(society));
   };
 
-  const handleAddUser = (user: UserAccount) => {
-    if (!isSuperAdmin) return;
-    setData((prev) => ({ ...prev, users: [...prev.users, user] }));
-  };
-
-  const handleUpdateUserRole = (userId: string, role: UserRole) => {
+  const handleUpdateUserRole = (userId: string, nextRole: UserRole) => {
     if (!isSuperAdmin || userId === currentUser?.id) return;
-    setData((prev) => {
-      const target = prev.users.find((u) => u.id === userId);
-      if (!target) return prev;
-      const superCount = prev.users.filter((u) => u.role === 'super_admin').length;
-      if (target.role === 'super_admin' && role !== 'super_admin' && superCount <= 1) {
-        return prev;
-      }
-      return {
-        ...prev,
-        users: prev.users.map((u) => (u.id === userId ? { ...u, role } : u)),
-      };
-    });
+    const target = users.find((u) => u.id === userId);
+    if (!target || target.email.toLowerCase() === OWNER_EMAIL) return;
+    const superCount = users.filter((u) => u.role === 'super_admin').length;
+    if (target.role === 'super_admin' && nextRole !== 'super_admin' && superCount <= 1) return;
+    void runAction(() => updateUserRole(userId, nextRole));
   };
 
   const handleDeleteUser = (userId: string) => {
     if (!isSuperAdmin || userId === currentUser?.id) return;
-    setData((prev) => {
-      const target = prev.users.find((u) => u.id === userId);
-      if (!target) return prev;
-      const superCount = prev.users.filter((u) => u.role === 'super_admin').length;
-      if (target.role === 'super_admin' && superCount <= 1) return prev;
-      return {
-        ...prev,
-        users: prev.users.filter((u) => u.id !== userId),
-      };
-    });
+    const target = users.find((u) => u.id === userId);
+    if (!target || target.email.toLowerCase() === OWNER_EMAIL) return;
+    const superCount = users.filter((u) => u.role === 'super_admin').length;
+    if (target.role === 'super_admin' && superCount <= 1) return;
+    void runAction(() => deleteUserAccount(userId));
   };
+
+  if (!authReady) {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[#F6F8F7] text-[#11221C]">
+        <AppLogo size={52} />
+        <p className="text-sm font-medium text-[#52645D]">ক্লাউড সংযোগ যাচাই হচ্ছে...</p>
+      </div>
+    );
+  }
 
   if (!currentUser) {
     return (
       <>
-        <AuthScreen
-          societyName={data.society.name}
-          tagline={data.society.tagline}
-          defaultMonthlyDue={data.society.defaultMonthlyDue}
-          users={data.users}
-          onAuthenticated={handleAuthenticated}
-        />
+        <AuthScreen societyName={society.name} tagline={society.tagline} />
         <OfflineIndicator />
       </>
     );
   }
 
-  // Strict privacy isolation: regular members only enter their personal portal
-  // with data pre-filtered strictly to their own linked member record.
+  // Strict privacy isolation: regular members ONLY enter their personal portal
   if (!canWrite) {
     const scope = getPrivateMemberScope(
       currentUser,
-      data.members,
-      data.applications,
-      data.contributions,
-      data.facilities,
-      data.installments
+      members,
+      applications,
+      contributions,
+      facilities,
+      installments
     );
     return (
-      <MemberPortalView
-        user={currentUser}
-        scope={scope}
-        society={data.society}
-        notices={data.notices}
-        onSubmitApplication={handleSubmitMemberApplication}
-        onLogout={handleLogout}
-      />
+      <>
+        {cloudError && (
+          <div
+            role="alert"
+            className="fixed top-3 left-4 right-4 z-50 mx-auto max-w-md rounded-xl border border-[#E5C1C1] bg-[#FAEEEE] px-4 py-3 text-center text-xs font-medium text-[#9F2B2B] shadow-md"
+          >
+            {cloudError}
+          </div>
+        )}
+        <MemberPortalView
+          user={currentUser}
+          scope={scope}
+          society={society}
+          notices={notices}
+          onSubmitApplication={handleSubmitMemberApplication}
+          onLogout={handleLogout}
+        />
+      </>
     );
   }
 
@@ -467,12 +553,21 @@ export default function App() {
 
   return (
     <div className="min-h-dvh bg-[#F6F8F7] text-[#11221C]">
+      {cloudError && (
+        <div
+          role="alert"
+          className="fixed top-3 left-4 right-4 z-50 mx-auto max-w-md rounded-xl border border-[#E5C1C1] bg-[#FAEEEE] px-4 py-3 text-center text-xs font-medium text-[#9F2B2B] shadow-md"
+        >
+          {cloudError}
+        </div>
+      )}
+
       {/* Desktop Left Sidebar */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-[#DEE6E2] bg-white lg:flex">
         <div className="flex items-center gap-3 border-b border-[#E9EFEC] px-5 py-4">
           <AppLogo size={38} />
           <div className="min-w-0">
-            <p className="truncate text-[15px] font-bold text-[#11221C]">{data.society.name}</p>
+            <p className="truncate text-[15px] font-bold text-[#11221C]">{society.name}</p>
             <p className="truncate text-[11px] text-[#52645D]">
               {currentUser.name} · {getShortRoleLabel(currentUser.role)}
             </p>
@@ -524,7 +619,7 @@ export default function App() {
           >
             <AppLogo size={32} className="rounded-lg" />
             <span className="truncate text-[15px] font-bold text-[#11221C]">
-              {route === 'home' ? data.society.name : activeNavItem.label}
+              {route === 'home' ? society.name : activeNavItem.label}
             </span>
           </button>
           <PWAInstallButton compact />
@@ -532,15 +627,6 @@ export default function App() {
 
         {/* Scrollable Workspace Content */}
         <main className="mx-auto w-full max-w-6xl px-4 py-5 pb-24 sm:px-6 lg:px-8 lg:py-8 lg:pb-10">
-          {!canWrite && (
-            <div
-              role="note"
-              className="mb-4 rounded-xl border border-[#E6DFC5] bg-[#FCF9EE] px-4 py-2.5 text-xs leading-relaxed text-[#6B5416]"
-            >
-              আপনি <strong>সদস্য</strong> হিসেবে যুক্ত আছেন — সকল তথ্য শুধু দেখতে পারবেন। নতুন তথ্য লেখা বা পরিবর্তনের অনুমতি কেবল <strong>অ্যাডমিন ও সুপার অ্যাডমিনের</strong>।
-            </div>
-          )}
-
           {route === 'home' && (
             <HomeView
               data={data}
@@ -562,9 +648,9 @@ export default function App() {
 
           {route === 'members' && (
             <MembersView
-              members={data.members}
-              applications={data.applications}
-              defaultMonthlyDue={data.society.defaultMonthlyDue}
+              members={members}
+              applications={applications}
+              defaultMonthlyDue={society.defaultMonthlyDue}
               canWrite={canWrite}
               openCreateInitially={openMemberCreate}
               openApplicationsInitially={openMemberApps}
@@ -579,9 +665,9 @@ export default function App() {
 
           {route === 'contributions' && (
             <ContributionsView
-              societyName={data.society.name}
-              members={data.members}
-              contributions={data.contributions}
+              societyName={society.name}
+              members={members}
+              contributions={contributions}
               canWrite={canWrite}
               onAddContribution={handleAddContribution}
               onDeleteContribution={handleDeleteContribution}
@@ -590,8 +676,8 @@ export default function App() {
 
           {route === 'investments' && (
             <InvestmentsView
-              members={data.members}
-              facilities={data.facilities}
+              members={members}
+              facilities={facilities}
               canWrite={canWrite}
               onAddFacility={handleAddFacility}
               onDeleteFacility={handleDeleteFacility}
@@ -605,9 +691,9 @@ export default function App() {
 
           {route === 'installments' && (
             <InstallmentsView
-              societyName={data.society.name}
-              facilities={data.facilities}
-              installments={data.installments}
+              societyName={society.name}
+              facilities={facilities}
+              installments={installments}
               canWrite={canWrite}
               preselectedFacilityId={preselectedFacilityId}
               onConsumePreselect={() => setPreselectedFacilityId(null)}
@@ -618,7 +704,7 @@ export default function App() {
 
           {route === 'ledger' && (
             <LedgerView
-              ledger={data.ledger}
+              ledger={ledger}
               canWrite={canWrite}
               onAddEntry={handleAddLedger}
               onDeleteEntry={handleDeleteLedger}
@@ -627,8 +713,8 @@ export default function App() {
 
           {route === 'notices' && (
             <NoticesView
-              societyName={data.society.name}
-              notices={data.notices}
+              societyName={society.name}
+              notices={notices}
               defaultAuthor={currentUser.name}
               canWrite={canWrite}
               onSaveNotice={handleSaveNotice}
@@ -648,7 +734,6 @@ export default function App() {
               onImportBackup={handleImportBackup}
               onResetSampleData={handleResetSample}
               onClearAllData={handleClearAll}
-              onAddUser={handleAddUser}
               onUpdateUserRole={handleUpdateUserRole}
               onDeleteUser={handleDeleteUser}
               onLogout={handleLogout}

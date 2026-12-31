@@ -512,8 +512,7 @@ export function exportBackupJSON(data: AppData): void {
     app: 'al-amanah-samity',
     data: {
       ...data,
-      // Exclude password hashes from backup export for basic safety
-      users: data.users.map(({ passwordHash: _omit, ...rest }) => ({ ...rest, passwordHash: '' })),
+      users: data.users.map((u) => ({ ...u })),
     },
   };
   const blob = new Blob([JSON.stringify(safeExport, null, 2)], { type: 'application/json' });

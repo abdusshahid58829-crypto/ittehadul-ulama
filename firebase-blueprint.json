@@ -1,0 +1,376 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account and RBAC role profile (PII isolated to owner or admin).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching document ID."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["super_admin", "admin", "member"]
+        },
+        "linkedMemberId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "phone", "email", "role", "linkedMemberId", "createdAt", "updatedAt"]
+    },
+    "SocietySettings": {
+      "title": "SocietySettings",
+      "description": "Public foundation contact details, office hours, payment numbers, and executive committee (bounded max 10).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "tagline": { "type": "string", "maxLength": 240 },
+        "registrationNo": { "type": "string", "maxLength": 100 },
+        "address": { "type": "string", "maxLength": 400 },
+        "email": { "type": "string", "maxLength": 160 },
+        "officeHours": { "type": "string", "maxLength": 160 },
+        "helplinePhone": { "type": "string", "maxLength": 40 },
+        "defaultMonthlyDue": { "type": "number" },
+        "bkashNumber": { "type": "string", "maxLength": 40 },
+        "nagadNumber": { "type": "string", "maxLength": 40 },
+        "committee": {
+          "type": "array",
+          "description": "Executive committee contacts, bounded to max 10 entries."
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name",
+        "tagline",
+        "registrationNo",
+        "address",
+        "email",
+        "officeHours",
+        "helplinePhone",
+        "defaultMonthlyDue",
+        "bkashNumber",
+        "nagadNumber",
+        "committee",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MemberApplication": {
+      "title": "MemberApplication",
+      "description": "Prospective member registration application reviewed by Admin/Super Admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "fatherOrHusband": { "type": "string", "maxLength": 120 },
+        "address": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "nomineeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "nomineeRelation": { "type": "string", "maxLength": 80 },
+        "nomineeAddress": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "nid": { "type": "string", "minLength": 6, "maxLength": 30 },
+        "mobile": { "type": "string", "minLength": 8, "maxLength": 30 },
+        "monthlyDueAmount": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "appliedAt": { "type": "string", "maxLength": 20 },
+        "reviewedAt": { "type": "string", "maxLength": 20 },
+        "reviewedBy": { "type": "string", "maxLength": 120 },
+        "linkedMemberId": { "type": "string", "maxLength": 128 },
+        "rejectReason": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "userId",
+        "name",
+        "fatherOrHusband",
+        "address",
+        "nomineeName",
+        "nomineeRelation",
+        "nomineeAddress",
+        "nid",
+        "mobile",
+        "monthlyDueAmount",
+        "notes",
+        "status",
+        "appliedAt",
+        "reviewedAt",
+        "reviewedBy",
+        "linkedMemberId",
+        "rejectReason",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Approved member record strictly isolated to ownerUid or admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberNo": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "fatherOrHusband": { "type": "string", "maxLength": 120 },
+        "address": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "nomineeName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "nomineeRelation": { "type": "string", "maxLength": 80 },
+        "nomineeAddress": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "nid": { "type": "string", "minLength": 6, "maxLength": 30 },
+        "mobile": { "type": "string", "minLength": 8, "maxLength": 30 },
+        "monthlyDueAmount": { "type": "number" },
+        "joinDate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "memberNo",
+        "ownerUid",
+        "name",
+        "fatherOrHusband",
+        "address",
+        "nomineeName",
+        "nomineeRelation",
+        "nomineeAddress",
+        "nid",
+        "mobile",
+        "monthlyDueAmount",
+        "joinDate",
+        "status",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Contribution": {
+      "title": "Contribution",
+      "description": "Monthly due or donation receipt strictly readable by ownerUid or admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "memberName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "kind": { "type": "string", "enum": ["monthly_due", "donation"] },
+        "month": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "method": { "type": "string", "enum": ["cash", "bkash", "nagad", "bank"] },
+        "note": { "type": "string", "maxLength": 400 },
+        "receiptNo": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "memberId",
+        "ownerUid",
+        "memberName",
+        "kind",
+        "month",
+        "amount",
+        "date",
+        "method",
+        "note",
+        "receiptNo",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Facility": {
+      "title": "Facility",
+      "description": "Qarz-e-Hasana or halal investment record strictly readable by ownerUid or admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "recipientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "recipientMobile": { "type": "string", "minLength": 8, "maxLength": 30 },
+        "type": { "type": "string", "enum": ["qarz", "investment"] },
+        "purpose": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "principalAmount": { "type": "number" },
+        "profitRatePercent": { "type": "number" },
+        "expectedProfit": { "type": "number" },
+        "totalRepayable": { "type": "number" },
+        "paidPrincipal": { "type": "number" },
+        "paidProfit": { "type": "number" },
+        "installmentCount": { "type": "number" },
+        "installmentAmount": { "type": "number" },
+        "startDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "dueDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "status": { "type": "string", "enum": ["active", "completed"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "memberId",
+        "ownerUid",
+        "recipientName",
+        "recipientMobile",
+        "type",
+        "purpose",
+        "principalAmount",
+        "profitRatePercent",
+        "expectedProfit",
+        "totalRepayable",
+        "paidPrincipal",
+        "paidProfit",
+        "installmentCount",
+        "installmentAmount",
+        "startDate",
+        "dueDate",
+        "status",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Installment": {
+      "title": "Installment",
+      "description": "Installment repayment receipt strictly readable by ownerUid or admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "facilityId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "recipientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "facilityType": { "type": "string", "enum": ["qarz", "investment"] },
+        "installmentNo": { "type": "number" },
+        "principalPart": { "type": "number" },
+        "profitPart": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "date": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "method": { "type": "string", "enum": ["cash", "bkash", "nagad", "bank"] },
+        "note": { "type": "string", "maxLength": 400 },
+        "receiptNo": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "facilityId",
+        "ownerUid",
+        "recipientName",
+        "facilityType",
+        "installmentNo",
+        "principalPart",
+        "profitPart",
+        "totalAmount",
+        "date",
+        "method",
+        "note",
+        "receiptNo",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LedgerEntry": {
+      "title": "LedgerEntry",
+      "description": "Society-wide income/expense cashbook accessible strictly to Admin/Super Admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["income", "expense"] },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "referenceId": { "type": "string", "maxLength": 128 },
+        "note": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "type", "category", "title", "amount", "date", "referenceId", "note", "createdAt", "updatedAt"]
+    },
+    "Notice": {
+      "title": "Notice",
+      "description": "Public foundation notice readable by verified signed-in users, writable only by admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "month": { "type": "string", "minLength": 4, "maxLength": 20 },
+        "date": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "author": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "pinned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "month", "date", "body", "author", "pinned", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SocietySettings" },
+      "description": "Public society profile stored under document ID 'public'."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User account profiles and RBAC roles keyed by Firebase UID."
+    },
+    "/applications/{applicationId}": {
+      "schema": { "$ref": "#/entities/MemberApplication" },
+      "description": "Pending, approved, and rejected member applications."
+    },
+    "/members/{memberId}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "Approved members with ownerUid linking each member to their Firebase Auth UID."
+    },
+    "/contributions/{contributionId}": {
+      "schema": { "$ref": "#/entities/Contribution" },
+      "description": "Monthly dues and donations with ownerUid mirrored from the linked member."
+    },
+    "/facilities/{facilityId}": {
+      "schema": { "$ref": "#/entities/Facility" },
+      "description": "Qarz-e-Hasana and investment agreements with ownerUid mirrored from the linked member."
+    },
+    "/installments/{installmentId}": {
+      "schema": { "$ref": "#/entities/Installment" },
+      "description": "Installment payments referencing facilities and mirroring ownerUid."
+    },
+    "/ledger/{entryId}": {
+      "schema": { "$ref": "#/entities/LedgerEntry" },
+      "description": "Admin-only society income/expense cashbook."
+    },
+    "/notices/{noticeId}": {
+      "schema": { "$ref": "#/entities/Notice" },
+      "description": "Public monthly notices visible to verified users and editable by admins."
+    }
+  }
+}
