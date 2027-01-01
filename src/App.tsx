@@ -19,6 +19,7 @@ import type {
   InstallmentPayment,
   LedgerEntry,
   Member,
+  MemberAlert,
   MemberApplication,
   NoticeItem,
   QarzInvestment,
@@ -56,15 +57,18 @@ import {
   mapFacilityDoc,
   mapInstallmentDoc,
   mapLedgerDoc,
+  mapMemberAlertDoc,
   mapMemberDoc,
   mapNoticeDoc,
   mapSettingsDoc,
   mapUserDoc,
+  markMemberAlertRead,
   recordInstallmentAtomic,
   rejectApplication,
   saveMember,
   saveNotice,
   saveSocietySettings,
+  sendMemberAlertsBatch,
   submitApplication,
   updateUserRole,
 } from './lib/firestoreStore';
@@ -110,13 +114,20 @@ export default function App() {
   const [installments, setInstallments] = useState<InstallmentPayment[]>([]);
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
   const [notices, setNotices] = useState<NoticeItem[]>([]);
+  const [memberAlerts, setMemberAlerts] = useState<MemberAlert[]>([]);
   const [society, setSociety] = useState<SocietyProfile>(EMPTY_SOCIETY_PROFILE);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const [route, setRoute] = useState<RouteId>('home');
   const [moreOpen, setMoreOpen] = useState(false);
   const [openMemberCreate, setOpenMemberCreate] = useState(false);
   const [openMemberApps, setOpenMemberApps] = useState(false);
   const [preselectedFacilityId, setPreselectedFacilityId] = useState<string | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 4000);
+  }, []);
 
   const reportError = useCallback((err: unknown) => {
     if (isQuotaExceededError(err)) {
@@ -154,6 +165,7 @@ export default function App() {
         setInstallments([]);
         setLedger([]);
         setNotices([]);
+        setMemberAlerts([]);
         setAuthReady(true);
         return;
       }
@@ -277,6 +289,13 @@ export default function App() {
           (error) => handleFirestoreError(error, OperationType.LIST, 'ledger')
         )
       );
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'memberAlerts'), limit(300)),
+          (snap) => setMemberAlerts(snap.docs.map((d) => mapMemberAlertDoc(d.id, d.data()))),
+          (error) => handleFirestoreError(error, OperationType.LIST, 'memberAlerts')
+        )
+      );
     } else {
       // Strictly scoped member queries — NEVER reads users, ledger, or other members' records
       setUsers([]);
@@ -314,6 +333,13 @@ export default function App() {
           query(collection(db, 'installments'), where('ownerUid', '==', currentUid), limit(200)),
           (snap) => setInstallments(snap.docs.map((d) => mapInstallmentDoc(d.id, d.data()))),
           (error) => handleFirestoreError(error, OperationType.LIST, 'installments')
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'memberAlerts'), where('ownerUid', '==', currentUid), limit(100)),
+          (snap) => setMemberAlerts(snap.docs.map((d) => mapMemberAlertDoc(d.id, d.data()))),
+          (error) => handleFirestoreError(error, OperationType.LIST, 'memberAlerts')
         )
       );
     }
@@ -398,15 +424,30 @@ export default function App() {
     void runAction(() => deleteMember(memberId));
   };
 
-  // --- Contributions + Ledger sync ---
-  const handleAddContribution = (entry: Contribution) => {
+  // --- Contributions + Ledger sync + Receipt Alert ---
+  const handleAddContribution = (entry: Contribution, memberMobile = '') => {
     if (!canWrite) return;
-    void runAction(() => addContributionAtomic(entry));
+    void runAction(() =>
+      addContributionAtomic(entry, society.name, memberMobile, currentUser?.name ?? 'অ্যাডমিন')
+    );
   };
 
   const handleDeleteContribution = (id: string) => {
     if (!canWrite) return;
-    void runAction(() => deleteContributionAtomic(id, ledger));
+    const target = contributions.find((c) => c.id === id);
+    if (!target) return;
+    const memberMobile = target.memberId
+      ? members.find((m) => m.id === target.memberId)?.mobile ?? ''
+      : '';
+    void runAction(() =>
+      deleteContributionAtomic(
+        target,
+        ledger,
+        society.name,
+        memberMobile,
+        currentUser?.name ?? 'অ্যাডমিন'
+      )
+    );
   };
 
   // --- Qarz-e-Hasana & Investment + Ledger sync ---
@@ -420,12 +461,14 @@ export default function App() {
     void runAction(() => deleteFacilityAtomic(id, installments, ledger));
   };
 
-  // --- Installments + Facility progress + Ledger sync ---
+  // --- Installments + Facility progress + Ledger sync + Receipt Alert ---
   const handleRecordInstallment = (payment: InstallmentPayment) => {
     if (!canWrite) return;
     const fac = facilities.find((f) => f.id === payment.facilityId);
     if (!fac) return;
-    void runAction(() => recordInstallmentAtomic(payment, fac));
+    void runAction(() =>
+      recordInstallmentAtomic(payment, fac, society.name, currentUser?.name ?? 'অ্যাডমিন')
+    );
   };
 
   const handleDeleteInstallment = (id: string) => {
@@ -433,7 +476,28 @@ export default function App() {
     const target = installments.find((i) => i.id === id);
     if (!target) return;
     const fac = facilities.find((f) => f.id === target.facilityId);
-    void runAction(() => deleteInstallmentAtomic(target, fac, ledger));
+    void runAction(() =>
+      deleteInstallmentAtomic(target, fac, ledger, society.name, currentUser?.name ?? 'অ্যাডমিন')
+    );
+  };
+
+  // --- Personal Member Alerts / Reminders ---
+  const handleSendMemberAlerts = async (alerts: MemberAlert[]) => {
+    if (!canWrite || alerts.length === 0) return;
+    try {
+      await sendMemberAlertsBatch(alerts);
+      showToast(
+        alerts.length === 1
+          ? `${alerts[0].memberName}-এর অ্যাপে নোটিশ পাঠানো হয়েছে।`
+          : `মোট ${alerts.length} জন সদস্যের অ্যাপে নোটিশ পাঠানো হয়েছে।`
+      );
+    } catch (err) {
+      reportError(err);
+    }
+  };
+
+  const handleMarkAlertRead = (alertId: string) => {
+    void runAction(() => markMemberAlertRead(alertId));
   };
 
   // --- Ledger manual entries ---
@@ -541,6 +605,8 @@ export default function App() {
           scope={scope}
           society={society}
           notices={notices}
+          alerts={memberAlerts}
+          onMarkAlertRead={handleMarkAlertRead}
           onSubmitApplication={handleSubmitMemberApplication}
           onLogout={handleLogout}
         />
@@ -559,6 +625,14 @@ export default function App() {
           className="fixed top-3 left-4 right-4 z-50 mx-auto max-w-md rounded-xl border border-[#E5C1C1] bg-[#FAEEEE] px-4 py-3 text-center text-xs font-medium text-[#9F2B2B] shadow-md"
         >
           {cloudError}
+        </div>
+      )}
+      {toastMsg && !cloudError && (
+        <div
+          role="status"
+          className="fixed top-3 left-4 right-4 z-50 mx-auto max-w-md rounded-xl border border-[#BBD8CC] bg-[#E9F3EF] px-4 py-3 text-center text-xs font-semibold text-[#0F5C46] shadow-md"
+        >
+          {toastMsg}
         </div>
       )}
 
@@ -666,11 +740,13 @@ export default function App() {
           {route === 'contributions' && (
             <ContributionsView
               societyName={society.name}
+              currentUserName={currentUser.name}
               members={members}
               contributions={contributions}
               canWrite={canWrite}
               onAddContribution={handleAddContribution}
               onDeleteContribution={handleDeleteContribution}
+              onSendAlerts={handleSendMemberAlerts}
             />
           )}
 
@@ -692,6 +768,7 @@ export default function App() {
           {route === 'installments' && (
             <InstallmentsView
               societyName={society.name}
+              currentUserName={currentUser.name}
               facilities={facilities}
               installments={installments}
               canWrite={canWrite}
@@ -699,6 +776,7 @@ export default function App() {
               onConsumePreselect={() => setPreselectedFacilityId(null)}
               onRecordInstallment={handleRecordInstallment}
               onDeleteInstallment={handleDeleteInstallment}
+              onSendAlerts={handleSendMemberAlerts}
             />
           )}
 

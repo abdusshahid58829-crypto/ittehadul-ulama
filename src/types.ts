@@ -161,6 +161,27 @@ export interface SocietyProfile {
   committee: ContactPerson[];
 }
 
+export type MemberAlertKind =
+  | 'monthly_due_reminder'
+  | 'installment_reminder'
+  | 'payment_receipt'
+  | 'payment_deduction';
+
+export interface MemberAlert {
+  id: string;
+  memberId?: string;
+  ownerUid?: string;
+  memberName: string;
+  memberMobile: string;
+  kind: MemberAlertKind;
+  title: string;
+  message: string;
+  monthOrRef: string;
+  read: boolean;
+  createdBy: string;
+  date: string; // YYYY-MM-DD
+}
+
 export interface AppData {
   users: UserAccount[];
   members: Member[];

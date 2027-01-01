@@ -317,6 +317,33 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidMemberAlert(data) {
+      return data.keys().hasAll([
+          'id', 'memberId', 'ownerUid', 'memberName', 'memberMobile',
+          'kind', 'title', 'message', 'monthOrRef', 'read',
+          'createdBy', 'date', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'memberId', 'ownerUid', 'memberName', 'memberMobile',
+          'kind', 'title', 'message', 'monthOrRef', 'read',
+          'createdBy', 'date', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isOptionalId(data.memberId) &&
+        isOptionalId(data.ownerUid) &&
+        isValidStr(data.memberName, 1, 120) &&
+        isValidStr(data.memberMobile, 0, 30) &&
+        data.kind in ['monthly_due_reminder', 'installment_reminder', 'payment_receipt', 'payment_deduction'] &&
+        isValidStr(data.title, 1, 160) &&
+        isValidStr(data.message, 1, 1000) &&
+        isValidStr(data.monthOrRef, 0, 128) &&
+        data.read is bool &&
+        isValidStr(data.createdBy, 0, 120) &&
+        isValidStr(data.date, 8, 20) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     // Society public profile & committee contacts (non-PII foundation info)
@@ -614,6 +641,39 @@ service cloud.firestore {
         ]) &&
         isAdmin();
       allow delete: if isAdmin() && isValidId(noticeId);
+    }
+
+    // Personal payment receipts & overdue reminders (strictly isolated to ownerUid or admins)
+    match /memberAlerts/{alertId} {
+      allow get: if isVerified() && isValidId(alertId) && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerified() && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerified() &&
+        isValidId(alertId) &&
+        isValidMemberAlert(incoming()) &&
+        incoming().id == alertId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isVerified() &&
+        isValidId(alertId) &&
+        isValidMemberAlert(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'read', 'title', 'message', 'date', 'updatedAt'
+            ])) ||
+          (existing().ownerUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(alertId);
     }
   }
 }

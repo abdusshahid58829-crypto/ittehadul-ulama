@@ -19,6 +19,7 @@ import {
 import type {
   Contribution,
   InstallmentPayment,
+  MemberAlert,
   MemberApplication,
   NoticeItem,
   SocietyProfile,
@@ -47,6 +48,8 @@ interface MemberPortalViewProps {
   scope: PrivateMemberScope;
   society: SocietyProfile;
   notices: NoticeItem[];
+  alerts: MemberAlert[];
+  onMarkAlertRead: (alertId: string) => void;
   onSubmitApplication: (application: MemberApplication) => void;
   onLogout: () => void;
 }
@@ -65,6 +68,8 @@ export function MemberPortalView({
   scope,
   society,
   notices,
+  alerts,
+  onMarkAlertRead,
   onSubmitApplication,
   onLogout,
 }: MemberPortalViewProps) {
@@ -116,6 +121,12 @@ export function MemberPortalView({
     return b.date.localeCompare(a.date);
   });
   const latestNotice = sortedNotices[0];
+
+  const sortedAlerts = [...alerts].sort((a, b) => {
+    if (a.read !== b.read) return a.read ? 1 : -1;
+    return b.date.localeCompare(a.date) || b.id.localeCompare(a.id);
+  });
+  const unreadAlerts = sortedAlerts.filter((a) => !a.read);
 
   const myContributionsSorted = [...scope.contributions].sort(
     (a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id)
@@ -248,7 +259,12 @@ export function MemberPortalView({
                 }`}
               >
                 <Icon className="h-[18px] w-[18px] shrink-0" />
-                <span className="truncate">{label}</span>
+                <span className="flex-1 truncate text-left">{label}</span>
+                {id === 'notices' && unreadAlerts.length > 0 && (
+                  <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#A14F0B] px-1.5 text-[10px] font-bold text-white">
+                    {toBnDigits(unreadAlerts.length)}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -304,6 +320,60 @@ export function MemberPortalView({
               </section>
 
               {renderStatusCard()}
+
+              {unreadAlerts.length > 0 && (
+                <section className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-bold text-[#11221C]">
+                      আমার নতুন নোটিশ ও রশিদ ({toBnDigits(unreadAlerts.length)})
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => navigate('notices')}
+                      className="text-xs font-semibold text-[#0F5C46] hover:underline"
+                    >
+                      সব দেখুন
+                    </button>
+                  </div>
+                  {unreadAlerts.slice(0, 3).map((a) => {
+                    const isDeduction = a.kind === 'payment_deduction';
+                    const isReceipt = a.kind === 'payment_receipt';
+                    const tone = isDeduction
+                      ? 'border-[#E5C1C1] bg-[#FAEEEE] text-[#9F2B2B]'
+                      : isReceipt
+                        ? 'border-[#C6DFD5] bg-[#E9F3EF] text-[#0F5C46]'
+                        : 'border-[#EBD2AE] bg-[#FCF4E8] text-[#7A3B06]';
+                    const badgeLabel = isDeduction
+                      ? 'কর্তন / বাতিল'
+                      : isReceipt
+                        ? 'জমার রশিদ'
+                        : 'বকেয়া নোটিশ';
+                    return (
+                      <div key={a.id} className={`rounded-2xl border p-4 ${tone}`}>
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="text-[11px] font-semibold">
+                              {badgeLabel} · {formatDateBn(a.date)}
+                            </p>
+                            <h3 className="mt-0.5 text-sm font-bold">{a.title}</h3>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onMarkAlertRead(a.id)}
+                            className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg bg-white/85 px-2.5 text-xs font-semibold text-[#11221C] hover:bg-white"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            <span>পড়েছি</span>
+                          </button>
+                        </div>
+                        <p className="mt-2 whitespace-pre-line text-xs leading-relaxed opacity-95">
+                          {a.message}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </section>
+              )}
 
               {scope.member && (
                 <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -629,9 +699,62 @@ export function MemberPortalView({
           )}
 
           {tab === 'notices' && (
-            <div className="space-y-4">
+            <div className="space-y-5">
+              {sortedAlerts.length > 0 && (
+                <section className="space-y-3">
+                  <div>
+                    <h1 className="text-xl font-bold sm:text-2xl">আমার ব্যক্তিগত নোটিশ ও রশিদ</h1>
+                    <p className="mt-0.5 text-sm text-[#52645D]">
+                      শুধু আপনার নিজস্ব জমা, কর্তন ও বকেয়া সংক্রান্ত বিজ্ঞপ্তি
+                    </p>
+                  </div>
+                  {sortedAlerts.map((a) => {
+                    const isDeduction = a.kind === 'payment_deduction';
+                    const isReceipt = a.kind === 'payment_receipt';
+                    const tone = a.read
+                      ? 'border-[#DEE6E2] bg-white text-[#3D4F49]'
+                      : isDeduction
+                        ? 'border-[#E5C1C1] bg-[#FAEEEE] text-[#9F2B2B]'
+                        : isReceipt
+                          ? 'border-[#C6DFD5] bg-[#E9F3EF] text-[#0F5C46]'
+                          : 'border-[#EBD2AE] bg-[#FCF4E8] text-[#7A3B06]';
+                    const badgeLabel = isDeduction
+                      ? 'কর্তন / বাতিল'
+                      : isReceipt
+                        ? 'জমার রশিদ'
+                        : 'বকেয়া নোটিশ';
+                    return (
+                      <article key={a.id} className={`rounded-2xl border p-4 ${tone}`}>
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="text-[11px] font-semibold">
+                              {badgeLabel} · {formatDateBn(a.date)}
+                              {!a.read ? ' · নতুন' : ''}
+                            </p>
+                            <h2 className="mt-0.5 text-sm font-bold">{a.title}</h2>
+                          </div>
+                          {!a.read && (
+                            <button
+                              type="button"
+                              onClick={() => onMarkAlertRead(a.id)}
+                              className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg bg-white/90 px-2.5 text-xs font-semibold text-[#11221C] hover:bg-white"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              <span>পড়েছি</span>
+                            </button>
+                          )}
+                        </div>
+                        <p className="mt-2 whitespace-pre-line text-xs leading-relaxed">
+                          {a.message}
+                        </p>
+                      </article>
+                    );
+                  })}
+                </section>
+              )}
+
               <div>
-                <h1 className="text-xl font-bold sm:text-2xl">মাসিক নোটিশ বোর্ড</h1>
+                <h2 className="text-xl font-bold sm:text-2xl">মাসিক নোটিশ বোর্ড</h2>
                 <p className="mt-0.5 text-sm text-[#52645D]">সকল সাধারণ ঘোষণা ও সভার বিজ্ঞপ্তি</p>
               </div>
               {sortedNotices.length === 0 ? (
@@ -833,7 +956,7 @@ export function MemberPortalView({
         <button
           type="button"
           onClick={() => setMoreOpen(true)}
-          className={`flex h-full flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
+          className={`relative flex h-full flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
             tab === 'notices' || tab === 'contact' || moreOpen
               ? 'font-semibold text-[#0F5C46]'
               : 'text-[#52645D]'
@@ -841,6 +964,12 @@ export function MemberPortalView({
         >
           <Menu className="h-5 w-5" />
           <span>আরও</span>
+          {unreadAlerts.length > 0 && (
+            <span
+              aria-label="নতুন নোটিশ"
+              className="absolute top-2 right-4 h-2 w-2 rounded-full bg-[#A14F0B]"
+            />
+          )}
         </button>
       </nav>
 

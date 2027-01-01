@@ -333,6 +333,43 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "title", "month", "date", "body", "author", "pinned", "createdAt", "updatedAt"]
+    },
+    "MemberAlert": {
+      "title": "MemberAlert",
+      "description": "Personal payment receipt or overdue notice sent to a specific member (strictly isolated to ownerUid or admins).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "memberName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "memberMobile": { "type": "string", "maxLength": 30 },
+        "kind": { "type": "string", "enum": ["monthly_due_reminder", "installment_reminder", "payment_receipt", "payment_deduction"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "monthOrRef": { "type": "string", "maxLength": 128 },
+        "read": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 120 },
+        "date": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "memberId",
+        "ownerUid",
+        "memberName",
+        "memberMobile",
+        "kind",
+        "title",
+        "message",
+        "monthOrRef",
+        "read",
+        "createdBy",
+        "date",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -371,6 +408,10 @@
     "/notices/{noticeId}": {
       "schema": { "$ref": "#/entities/Notice" },
       "description": "Public monthly notices visible to verified users and editable by admins."
+    },
+    "/memberAlerts/{alertId}": {
+      "schema": { "$ref": "#/entities/MemberAlert" },
+      "description": "Private per-member payment confirmations and overdue reminders."
     }
   }
 }

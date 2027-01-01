@@ -19,6 +19,7 @@ import type {
   InstallmentPayment,
   LedgerEntry,
   Member,
+  MemberAlert,
   MemberApplication,
   NoticeItem,
   QarzInvestment,
@@ -28,6 +29,12 @@ import type {
 } from '../types';
 import { OWNER_EMAIL, OperationType, db, handleFirestoreError } from './firebase';
 import { generateId, getTodayISO } from './format';
+import {
+  buildContributionDeductionSmsText,
+  buildContributionSmsText,
+  buildInstallmentDeductionSmsText,
+  buildInstallmentSmsText,
+} from './sms';
 
 export const EMPTY_SOCIETY_PROFILE: SocietyProfile = {
   name: 'ইত্তেহাদুল ওলামা ফাউন্ডেশন',
@@ -246,6 +253,31 @@ export function mapNoticeDoc(id: string, data: Record<string, unknown>): NoticeI
   };
 }
 
+export function mapMemberAlertDoc(id: string, data: Record<string, unknown>): MemberAlert {
+  const rawKind = data.kind;
+  const kind =
+    rawKind === 'monthly_due_reminder' ||
+    rawKind === 'installment_reminder' ||
+    rawKind === 'payment_receipt' ||
+    rawKind === 'payment_deduction'
+      ? rawKind
+      : 'monthly_due_reminder';
+  return {
+    id,
+    memberId: data.memberId ? String(data.memberId) : undefined,
+    ownerUid: data.ownerUid ? String(data.ownerUid) : undefined,
+    memberName: String(data.memberName ?? ''),
+    memberMobile: String(data.memberMobile ?? ''),
+    kind,
+    title: String(data.title ?? ''),
+    message: String(data.message ?? ''),
+    monthOrRef: String(data.monthOrRef ?? ''),
+    read: Boolean(data.read),
+    createdBy: String(data.createdBy ?? ''),
+    date: String(data.date ?? getTodayISO()),
+  };
+}
+
 function serializeSocietySettings(profile: SocietyProfile) {
   return {
     name: cleanStr(profile.name, 160) || EMPTY_SOCIETY_PROFILE.name,
@@ -367,6 +399,23 @@ function serializeNoticePayload(n: NoticeItem) {
     body: cleanStr(n.body, 4000),
     author: cleanStr(n.author, 120),
     pinned: Boolean(n.pinned),
+  };
+}
+
+function serializeMemberAlertPayload(a: MemberAlert) {
+  return {
+    id: cleanId(a.id),
+    memberId: cleanId(a.memberId),
+    ownerUid: cleanId(a.ownerUid),
+    memberName: cleanStr(a.memberName, 120) || 'সদস্য',
+    memberMobile: cleanStr(a.memberMobile, 30),
+    kind: a.kind,
+    title: cleanStr(a.title, 160) || 'বিজ্ঞপ্তি',
+    message: cleanStr(a.message, 1000) || '-',
+    monthOrRef: cleanStr(a.monthOrRef, 128),
+    read: Boolean(a.read),
+    createdBy: cleanStr(a.createdBy, 120),
+    date: cleanStr(a.date, 20) || getTodayISO(),
   };
 }
 
@@ -602,8 +651,13 @@ export async function deleteMember(memberId: string): Promise<void> {
   }
 }
 
-// --- Contributions + Ledger ---
-export async function addContributionAtomic(entry: Contribution): Promise<void> {
+// --- Contributions + Ledger + Personal Receipt Alert ---
+export async function addContributionAtomic(
+  entry: Contribution,
+  societyName = EMPTY_SOCIETY_PROFILE.name,
+  memberMobile = '',
+  createdBy = 'অ্যাডমিন'
+): Promise<void> {
   const id = cleanId(entry.id) || generateId('con');
   const ledgerId = generateId('led');
   const path = `contributions/${id}`;
@@ -629,20 +683,70 @@ export async function addContributionAtomic(entry: Contribution): Promise<void> 
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    if (entry.ownerUid || entry.memberId || memberMobile) {
+      const alertId = generateId('alt');
+      const alertRow: MemberAlert = {
+        id: alertId,
+        memberId: entry.memberId,
+        ownerUid: entry.ownerUid,
+        memberName: entry.memberName,
+        memberMobile,
+        kind: 'payment_receipt',
+        title: entry.kind === 'monthly_due' ? 'মাসিক চাঁদা জমা রশিদ' : 'অনুদান জমার রশিদ',
+        message: buildContributionSmsText(societyName, { ...entry, id }),
+        monthOrRef: entry.receiptNo || entry.month,
+        read: false,
+        createdBy,
+        date: entry.date || getTodayISO(),
+      };
+      batch.set(doc(db, 'memberAlerts', alertId), {
+        ...serializeMemberAlertPayload(alertRow),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 
-export async function deleteContributionAtomic(id: string, ledger: LedgerEntry[]): Promise<void> {
-  const path = `contributions/${id}`;
+export async function deleteContributionAtomic(
+  entry: Contribution,
+  ledger: LedgerEntry[],
+  societyName = EMPTY_SOCIETY_PROFILE.name,
+  memberMobile = '',
+  createdBy = 'অ্যাডমিন'
+): Promise<void> {
+  const path = `contributions/${entry.id}`;
   try {
     const batch = writeBatch(db);
-    batch.delete(doc(db, 'contributions', id));
+    batch.delete(doc(db, 'contributions', entry.id));
     ledger
-      .filter((l) => l.referenceId === id)
+      .filter((l) => l.referenceId === entry.id)
       .forEach((l) => batch.delete(doc(db, 'ledger', l.id)));
+    if (entry.ownerUid || entry.memberId || memberMobile) {
+      const alertId = generateId('alt');
+      const alertRow: MemberAlert = {
+        id: alertId,
+        memberId: entry.memberId,
+        ownerUid: entry.ownerUid,
+        memberName: entry.memberName,
+        memberMobile,
+        kind: 'payment_deduction',
+        title: entry.kind === 'monthly_due' ? 'মাসিক চাঁদা কর্তন / বাতিল' : 'অনুদান কর্তন / বাতিল',
+        message: buildContributionDeductionSmsText(societyName, entry),
+        monthOrRef: entry.receiptNo || entry.month,
+        read: false,
+        createdBy,
+        date: getTodayISO(),
+      };
+      batch.set(doc(db, 'memberAlerts', alertId), {
+        ...serializeMemberAlertPayload(alertRow),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
@@ -703,10 +807,12 @@ export async function deleteFacilityAtomic(
   }
 }
 
-// --- Installments + Facility progress + Ledger ---
+// --- Installments + Facility progress + Ledger + Personal Receipt Alert ---
 export async function recordInstallmentAtomic(
   payment: InstallmentPayment,
-  facility: QarzInvestment
+  facility: QarzInvestment,
+  societyName = EMPTY_SOCIETY_PROFILE.name,
+  createdBy = 'অ্যাডমিন'
 ): Promise<void> {
   const id = cleanId(payment.id) || generateId('ins');
   const ledgerId = generateId('led');
@@ -715,6 +821,12 @@ export async function recordInstallmentAtomic(
     const paidPrincipal = facility.paidPrincipal + payment.principalPart;
     const paidProfit = facility.paidProfit + payment.profitPart;
     const completed = paidPrincipal + paidProfit >= facility.totalRepayable;
+    const updatedFacility: QarzInvestment = {
+      ...facility,
+      paidPrincipal,
+      paidProfit,
+      status: completed ? 'completed' : 'active',
+    };
 
     const batch = writeBatch(db);
     batch.set(doc(db, 'installments', id), {
@@ -743,6 +855,26 @@ export async function recordInstallmentAtomic(
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+    const alertId = generateId('alt');
+    const alertRow: MemberAlert = {
+      id: alertId,
+      memberId: facility.memberId,
+      ownerUid: facility.ownerUid,
+      memberName: payment.recipientName,
+      memberMobile: facility.recipientMobile,
+      kind: 'payment_receipt',
+      title: 'কিস্তি জমা রশিদ',
+      message: buildInstallmentSmsText(societyName, { ...payment, id }, updatedFacility),
+      monthOrRef: payment.receiptNo || facility.id,
+      read: false,
+      createdBy,
+      date: payment.date || getTodayISO(),
+    };
+    batch.set(doc(db, 'memberAlerts', alertId), {
+      ...serializeMemberAlertPayload(alertRow),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
@@ -752,7 +884,9 @@ export async function recordInstallmentAtomic(
 export async function deleteInstallmentAtomic(
   payment: InstallmentPayment,
   facility: QarzInvestment | undefined,
-  ledger: LedgerEntry[]
+  ledger: LedgerEntry[],
+  societyName = EMPTY_SOCIETY_PROFILE.name,
+  createdBy = 'অ্যাডমিন'
 ): Promise<void> {
   const path = `installments/${payment.id}`;
   try {
@@ -771,6 +905,28 @@ export async function deleteInstallmentAtomic(
     ledger
       .filter((l) => l.referenceId === payment.id)
       .forEach((l) => batch.delete(doc(db, 'ledger', l.id)));
+    if (facility?.ownerUid || facility?.memberId || facility?.recipientMobile || payment.ownerUid) {
+      const alertId = generateId('alt');
+      const alertRow: MemberAlert = {
+        id: alertId,
+        memberId: facility?.memberId,
+        ownerUid: facility?.ownerUid ?? payment.ownerUid,
+        memberName: payment.recipientName,
+        memberMobile: facility?.recipientMobile ?? '',
+        kind: 'payment_deduction',
+        title: 'কিস্তি কর্তন / বাতিল',
+        message: buildInstallmentDeductionSmsText(societyName, payment, facility),
+        monthOrRef: payment.receiptNo || payment.facilityId,
+        read: false,
+        createdBy,
+        date: getTodayISO(),
+      };
+      batch.set(doc(db, 'memberAlerts', alertId), {
+        ...serializeMemberAlertPayload(alertRow),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
@@ -833,6 +989,48 @@ export async function deleteNotice(id: string): Promise<void> {
   }
 }
 
+// --- Personal Member Alerts (Payment Receipts & Overdue Reminders) ---
+export async function sendMemberAlertsBatch(alerts: MemberAlert[]): Promise<void> {
+  if (alerts.length === 0) return;
+  try {
+    for (let i = 0; i < alerts.length; i += 400) {
+      const batch = writeBatch(db);
+      alerts.slice(i, i + 400).forEach((item) => {
+        const id = cleanId(item.id) || generateId('alt');
+        batch.set(doc(db, 'memberAlerts', id), {
+          ...serializeMemberAlertPayload({ ...item, id }),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      });
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'memberAlerts');
+  }
+}
+
+export async function markMemberAlertRead(alertId: string): Promise<void> {
+  const path = `memberAlerts/${alertId}`;
+  try {
+    await updateDoc(doc(db, 'memberAlerts', alertId), {
+      read: true,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteMemberAlert(alertId: string): Promise<void> {
+  const path = `memberAlerts/${alertId}`;
+  try {
+    await deleteDoc(doc(db, 'memberAlerts', alertId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 // --- Super Admin Bulk Utilities ---
 const DATA_COLLECTIONS = [
   'members',
@@ -842,6 +1040,7 @@ const DATA_COLLECTIONS = [
   'installments',
   'ledger',
   'notices',
+  'memberAlerts',
 ] as const;
 
 export async function clearAllCloudData(keepSociety: SocietyProfile): Promise<void> {
