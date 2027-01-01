@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.netlify.ittehadul_ulama.twa",
+      "sha256_cert_fingerprints": [
+        "EF:FC:A2:E5:0B:97:39:01:66:47:6A:FE:C0:C2:29:9B:2A:DA:E1:21:E9:05:3B:E5:EB:BF:39:AC:F8:EF:F1:2C"
+      ]
+    }
+  }
+]
