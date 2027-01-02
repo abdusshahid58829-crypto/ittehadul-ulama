@@ -1,8 +1,11 @@
 import React, { useRef, useState } from 'react';
 import {
+  Check,
   Clock,
+  Copy,
   Download,
   Edit3,
+  KeyRound,
   LogOut,
   Mail,
   MapPin,
@@ -12,13 +15,15 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import type { AppData, SocietyProfile, UserAccount, UserRole } from '../types';
+import type { AppData, RecoveryCodeItem, SocietyProfile, UserAccount, UserRole } from '../types';
+import { copyTextSafe } from '../lib/format';
 import { exportBackupJSON } from '../lib/storage';
 import { OWNER_EMAIL } from '../lib/firebase';
 import { getRoleLabel, getShortRoleLabel } from '../lib/roles';
 import { BottomSheet } from '../components/BottomSheet';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { PWAInstallButton } from '../components/PWAInstallBanner';
+import { RecoveryCodeRedeemCard } from '../components/RecoveryCodeRedeemCard';
 
 interface ContactViewProps {
   data: AppData;
@@ -27,6 +32,13 @@ interface ContactViewProps {
   currentUserRole: UserRole;
   canWrite: boolean;
   isSuperAdmin: boolean;
+  recoveryCodes: RecoveryCodeItem[];
+  onCreateRecoveryCode: (
+    targetRole: 'admin' | 'super_admin',
+    noteLabel: string
+  ) => Promise<string | null>;
+  onDeleteRecoveryCode: (codeHash: string) => void;
+  onRedeemRecoveryCode: (rawCode: string) => Promise<'admin' | 'super_admin'>;
   onUpdateSociety: (profile: SocietyProfile) => void;
   onImportBackup: (imported: AppData) => void;
   onResetSampleData: () => void;
@@ -43,6 +55,10 @@ export function ContactView({
   currentUserRole,
   canWrite,
   isSuperAdmin,
+  recoveryCodes,
+  onCreateRecoveryCode,
+  onDeleteRecoveryCode,
+  onRedeemRecoveryCode,
   onUpdateSociety,
   onImportBackup,
   onResetSampleData,
@@ -59,7 +75,38 @@ export function ContactView({
   const [resetConfirm, setResetConfirm] = useState(false);
   const [clearConfirm, setClearConfirm] = useState(false);
   const [deleteUserTarget, setDeleteUserTarget] = useState<UserAccount | null>(null);
+  const [newCodeRole, setNewCodeRole] = useState<'admin' | 'super_admin'>('super_admin');
+  const [newCodeLabel, setNewCodeLabel] = useState('');
+  const [generatedPlainCode, setGeneratedPlainCode] = useState<string | null>(null);
+  const [creatingCode, setCreatingCode] = useState(false);
+  const [codeCopied, setCodeCopied] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleGenerateCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isSuperAdmin) return;
+    setCreatingCode(true);
+    setGeneratedPlainCode(null);
+    try {
+      const code = await onCreateRecoveryCode(newCodeRole, newCodeLabel.trim());
+      if (code) {
+        setGeneratedPlainCode(code);
+        setNewCodeLabel('');
+        setCodeCopied(false);
+      }
+    } finally {
+      setCreatingCode(false);
+    }
+  };
+
+  const handleCopyCode = async () => {
+    if (!generatedPlainCode) return;
+    const ok = await copyTextSafe(generatedPlainCode);
+    if (ok) {
+      setCodeCopied(true);
+      setTimeout(() => setCodeCopied(false), 2000);
+    }
+  };
 
   const superAdminCount = data.users.filter((u) => u.role === 'super_admin').length;
 
@@ -324,6 +371,95 @@ export function ContactView({
                 )}
               </div>
             </section>
+          )}
+
+          {isSuperAdmin ? (
+            <section className="space-y-3 rounded-2xl border border-[#DEE6E2] bg-white p-5">
+              <div>
+                <h2 className="flex items-center gap-1.5 text-base font-semibold text-[#11221C]">
+                  <KeyRound className="h-4 w-4 text-[#0F5C46]" />
+                  <span>অ্যাডমিন পারসোনাল রিকভারি কোড</span>
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-[#52645D]">
+                  অ্যাপ ডিলিট হলেও <strong>{OWNER_EMAIL}</strong> দিয়ে Google লগইন করলে আপনার পদ ঠিক থাকে। তবুও নতুন ফোন বা অন্য ইমেইল দিয়ে অ্যাডমিন পদ ফিরে পেতে একটি গোপন এককালীন কোড তৈরি করে নিরাপদে লিখে রাখুন।
+                </p>
+              </div>
+
+              <form onSubmit={handleGenerateCode} className="space-y-2.5 border-t border-[#E9EFEC] pt-3">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <select
+                    aria-label="কোন পদের কোড"
+                    value={newCodeRole}
+                    onChange={(e) => setNewCodeRole(e.target.value as 'admin' | 'super_admin')}
+                    className="min-h-[42px] rounded-xl border border-[#D4DFDA] bg-white px-3 text-xs font-medium text-[#11221C]"
+                  >
+                    <option value="super_admin">সুপার অ্যাডমিন কোড</option>
+                    <option value="admin">অ্যাডমিন কোড</option>
+                  </select>
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={newCodeLabel}
+                    onChange={(e) => setNewCodeLabel(e.target.value)}
+                    placeholder="পরিচিতি (যেমন: সভাপতির কোড)"
+                    className="min-h-[42px] rounded-xl border border-[#D4DFDA] px-3 text-xs text-[#11221C]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={creatingCode}
+                  className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#0F5C46] px-4 text-xs font-semibold text-white hover:bg-[#0B4736] disabled:opacity-60"
+                >
+                  <KeyRound className="h-3.5 w-3.5" />
+                  <span>{creatingCode ? 'কোড তৈরি হচ্ছে...' : 'নতুন পারসোনাল কোড তৈরি করুন'}</span>
+                </button>
+              </form>
+
+              {generatedPlainCode && (
+                <div className="space-y-2 rounded-xl border border-[#C6DFD5] bg-[#E9F3EF] p-3.5">
+                  <p className="text-[11px] font-semibold text-[#0F5C46]">
+                    এই কোডটি শুধু একবার দেখানো হচ্ছে — এখনই কপি করে নিরাপদ জায়গায় লিখে রাখুন:
+                  </p>
+                  <p className="select-all rounded-lg bg-white px-3 py-2 text-center font-mono text-sm font-bold tracking-wider text-[#11221C]">
+                    {generatedPlainCode}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleCopyCode}
+                    className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#0F5C46] text-xs font-semibold text-white"
+                  >
+                    {codeCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    <span>{codeCopied ? 'কোড কপি হয়েছে' : 'কোড কপি করুন'}</span>
+                  </button>
+                </div>
+              )}
+
+              {recoveryCodes.length > 0 && (
+                <div className="divide-y divide-[#E9EFEC] border-t border-[#E9EFEC] pt-1">
+                  {recoveryCodes.map((rc) => (
+                    <div key={rc.id} className="flex items-center justify-between gap-2 py-2.5">
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold text-[#11221C]">{rc.label}</p>
+                        <p className="mt-0.5 text-[11px] text-[#52645D]">
+                          {getShortRoleLabel(rc.targetRole)} ·{' '}
+                          {rc.used ? `ব্যবহৃত (${rc.usedByEmail || 'ব্যবহৃত'})` : 'সক্রিয় (অব্যবহৃত)'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteRecoveryCode(rc.id)}
+                        aria-label="কোড বাতিল করুন"
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#6B7E77] hover:bg-[#FAEEEE] hover:text-[#9F2B2B]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          ) : (
+            <RecoveryCodeRedeemCard onRedeem={onRedeemRecoveryCode} />
           )}
 
           <section className="space-y-3 rounded-2xl border border-[#DEE6E2] bg-white p-5">

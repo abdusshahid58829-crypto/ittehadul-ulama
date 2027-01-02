@@ -23,12 +23,14 @@ import type {
   MemberApplication,
   NoticeItem,
   QarzInvestment,
+  RecoveryCodeItem,
   SocietyProfile,
   UserAccount,
   UserRole,
 } from '../types';
 import { OWNER_EMAIL, OperationType, db, handleFirestoreError } from './firebase';
 import { generateId, getTodayISO } from './format';
+import { generateRecoveryCode, hashRecoveryCode, maskRecoveryCode } from './recovery';
 import {
   buildContributionDeductionSmsText,
   buildContributionSmsText,
@@ -275,6 +277,19 @@ export function mapMemberAlertDoc(id: string, data: Record<string, unknown>): Me
     read: Boolean(data.read),
     createdBy: String(data.createdBy ?? ''),
     date: String(data.date ?? getTodayISO()),
+  };
+}
+
+export function mapRecoveryCodeDoc(id: string, data: Record<string, unknown>): RecoveryCodeItem {
+  return {
+    id,
+    label: String(data.label ?? ''),
+    targetRole: data.targetRole === 'super_admin' ? 'super_admin' : 'admin',
+    used: Boolean(data.used),
+    usedByUid: String(data.usedByUid ?? ''),
+    usedByEmail: String(data.usedByEmail ?? ''),
+    createdByUid: String(data.createdByUid ?? ''),
+    createdAt: tsToIso(data.createdAt),
   };
 }
 
@@ -546,10 +561,12 @@ export async function approveApplicationAtomic(
   app: MemberApplication,
   monthlyDueAmount: number,
   reviewerName: string,
-  memberCount: number
+  memberCount: number,
+  customMemberNo?: string
 ): Promise<void> {
   const memberId = generateId('mem');
-  const memberNo = `AM-${String(memberCount + 1).padStart(3, '0')}`;
+  const memberNo =
+    cleanStr(customMemberNo, 32) || `AM-${String(memberCount + 1).padStart(3, '0')}`;
   const path = `applications/${app.id}`;
   try {
     const batch = writeBatch(db);
@@ -1029,6 +1046,85 @@ export async function deleteMemberAlert(alertId: string): Promise<void> {
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
+}
+
+// --- One-time Admin Recovery Codes (SHA-256 hashed, never stored in plaintext) ---
+export async function createRecoveryCode(
+  targetRole: 'admin' | 'super_admin',
+  noteLabel: string,
+  createdByUid: string
+): Promise<{ plainCode: string; item: RecoveryCodeItem }> {
+  const plainCode = generateRecoveryCode();
+  const codeHash = await hashRecoveryCode(plainCode);
+  const label = maskRecoveryCode(plainCode, noteLabel);
+  const path = `recoveryCodes/${codeHash}`;
+  try {
+    await setDoc(doc(db, 'recoveryCodes', codeHash), {
+      id: codeHash,
+      label: cleanStr(label, 120),
+      targetRole,
+      used: false,
+      usedByUid: '',
+      usedByEmail: '',
+      createdByUid: cleanId(createdByUid),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      plainCode,
+      item: {
+        id: codeHash,
+        label,
+        targetRole,
+        used: false,
+        usedByUid: '',
+        usedByEmail: '',
+        createdByUid,
+        createdAt: new Date().toISOString(),
+      },
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteRecoveryCode(codeHash: string): Promise<void> {
+  const path = `recoveryCodes/${codeHash}`;
+  try {
+    await deleteDoc(doc(db, 'recoveryCodes', codeHash));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function redeemRecoveryCode(
+  rawCode: string,
+  userUid: string,
+  userEmail: string
+): Promise<'admin' | 'super_admin'> {
+  const codeHash = await hashRecoveryCode(rawCode);
+  const rolesToTry: ('super_admin' | 'admin')[] = ['super_admin', 'admin'];
+  for (const candidateRole of rolesToTry) {
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'users', userUid), {
+        role: candidateRole,
+        lastRecoveryHash: codeHash,
+        updatedAt: serverTimestamp(),
+      });
+      batch.update(doc(db, 'recoveryCodes', codeHash), {
+        used: true,
+        usedByUid: cleanId(userUid),
+        usedByEmail: cleanStr(userEmail, 160),
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+      return candidateRole;
+    } catch {
+      // Try next role or fall through to invalid code error
+    }
+  }
+  throw new Error('INVALID_RECOVERY_CODE');
 }
 
 // --- Super Admin Bulk Utilities ---

@@ -73,13 +73,14 @@ service cloud.firestore {
     // --- Entity Validation Blueprints ---
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'name', 'phone', 'email', 'role', 'linkedMemberId', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['uid', 'name', 'phone', 'email', 'role', 'linkedMemberId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'name', 'phone', 'email', 'role', 'linkedMemberId', 'lastRecoveryHash', 'createdAt', 'updatedAt']) &&
         isValidId(data.uid) &&
         isValidStr(data.name, 1, 120) &&
         isValidStr(data.phone, 0, 30) &&
         isValidStr(data.email, 0, 160) &&
         data.role in ['super_admin', 'admin', 'member'] &&
         isOptionalId(data.linkedMemberId) &&
+        (!('lastRecoveryHash' in data) || isOptionalId(data.lastRecoveryHash)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -344,6 +345,28 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidRecoveryCode(data) {
+      return data.keys().hasAll([
+          'id', 'label', 'targetRole', 'used', 'usedByUid', 'usedByEmail',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'label', 'targetRole', 'used', 'usedByUid', 'usedByEmail',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id is string &&
+        data.id.size() == 64 &&
+        data.id.matches('^[a-f0-9]{64}$') &&
+        isValidStr(data.label, 1, 120) &&
+        data.targetRole in ['admin', 'super_admin'] &&
+        data.used is bool &&
+        isOptionalId(data.usedByUid) &&
+        isValidStr(data.usedByEmail, 0, 160) &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     // Society public profile & committee contacts (non-PII foundation info)
@@ -409,7 +432,20 @@ service cloud.firestore {
             (incoming().linkedMemberId == '' || existsAfter(/databases/$(database)/documents/members/$(incoming().linkedMemberId)))) ||
           // Tier 3: Account owner can edit display name and phone only
           (request.auth.uid == userId &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'updatedAt']))
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'updatedAt'])) ||
+          // Tier 4: One-time SHA-256 recovery code atomic redemption
+          (request.auth.uid == userId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'lastRecoveryHash', 'updatedAt']) &&
+            incoming().role in ['admin', 'super_admin'] &&
+            ('lastRecoveryHash' in incoming()) &&
+            incoming().lastRecoveryHash is string &&
+            incoming().lastRecoveryHash.size() == 64 &&
+            incoming().lastRecoveryHash.matches('^[a-f0-9]{64}$') &&
+            exists(/databases/$(database)/documents/recoveryCodes/$(incoming().lastRecoveryHash)) &&
+            get(/databases/$(database)/documents/recoveryCodes/$(incoming().lastRecoveryHash)).data.used == false &&
+            get(/databases/$(database)/documents/recoveryCodes/$(incoming().lastRecoveryHash)).data.targetRole == incoming().role &&
+            getAfter(/databases/$(database)/documents/recoveryCodes/$(incoming().lastRecoveryHash)).data.used == true &&
+            getAfter(/databases/$(database)/documents/recoveryCodes/$(incoming().lastRecoveryHash)).data.usedByUid == request.auth.uid)
         );
       allow delete: if isSuperAdmin() &&
         isValidId(userId) &&
@@ -674,6 +710,41 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt']))
         );
       allow delete: if isAdmin() && isValidId(alertId);
+    }
+
+    // One-time hashed admin recovery codes (strictly no enumeration by non-super-admins)
+    match /recoveryCodes/{codeHash} {
+      allow get: if isSuperAdmin() && isValidId(codeHash);
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin() &&
+        isValidId(codeHash) &&
+        isValidRecoveryCode(incoming()) &&
+        incoming().id == codeHash &&
+        incoming().used == false &&
+        incoming().usedByUid == '' &&
+        incoming().usedByEmail == '' &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(codeHash) &&
+        isValidRecoveryCode(incoming()) &&
+        existing().used == false &&
+        incoming().used == true &&
+        incoming().usedByUid == request.auth.uid &&
+        incoming().usedByEmail == request.auth.token.email &&
+        incoming().id == existing().id &&
+        incoming().label == existing().label &&
+        incoming().targetRole == existing().targetRole &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'used', 'usedByUid', 'usedByEmail', 'updatedAt'
+        ]) &&
+        getAfter(userDocPath(request.auth.uid)).data.role == existing().targetRole &&
+        getAfter(userDocPath(request.auth.uid)).data.lastRecoveryHash == codeHash;
+      allow delete: if isSuperAdmin() && isValidId(codeHash);
     }
   }
 }

@@ -33,6 +33,10 @@
           "type": "string",
           "maxLength": 128
         },
+        "lastRecoveryHash": {
+          "type": "string",
+          "maxLength": 128
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -370,6 +374,33 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "RecoveryCode": {
+      "title": "RecoveryCode",
+      "description": "One-time SHA-256 hashed recovery code created by Super Admin to restore Admin/Super Admin access without storing plaintext secrets.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "targetRole": { "type": "string", "enum": ["admin", "super_admin"] },
+        "used": { "type": "boolean" },
+        "usedByUid": { "type": "string", "maxLength": 128 },
+        "usedByEmail": { "type": "string", "maxLength": 160 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "label",
+        "targetRole",
+        "used",
+        "usedByUid",
+        "usedByEmail",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -412,6 +443,10 @@
     "/memberAlerts/{alertId}": {
       "schema": { "$ref": "#/entities/MemberAlert" },
       "description": "Private per-member payment confirmations and overdue reminders."
+    },
+    "/recoveryCodes/{codeHash}": {
+      "schema": { "$ref": "#/entities/RecoveryCode" },
+      "description": "Hashed one-time admin recovery codes managed strictly by Super Admin."
     }
   }
 }

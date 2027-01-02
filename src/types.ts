@@ -182,6 +182,17 @@ export interface MemberAlert {
   date: string; // YYYY-MM-DD
 }
 
+export interface RecoveryCodeItem {
+  id: string; // SHA-256 hex hash of the code
+  label: string; // Friendly label + masked suffix (never plaintext)
+  targetRole: 'admin' | 'super_admin';
+  used: boolean;
+  usedByUid: string;
+  usedByEmail: string;
+  createdByUid: string;
+  createdAt: string;
+}
+
 export interface AppData {
   users: UserAccount[];
   members: Member[];

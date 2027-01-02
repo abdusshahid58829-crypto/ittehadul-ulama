@@ -36,11 +36,12 @@ interface MembersViewProps {
   onConsumeInitialApplications?: () => void;
   onSaveMember: (member: Member, isNew: boolean) => void;
   onDeleteMember: (memberId: string) => void;
-  onApproveApplication: (app: MemberApplication, monthlyDueAmount: number) => void;
+  onApproveApplication: (app: MemberApplication, monthlyDueAmount: number, memberNo?: string) => void;
   onRejectApplication: (appId: string, reason: string) => void;
 }
 
 interface MemberFormState {
+  memberNo: string;
   name: string;
   fatherOrHusband: string;
   address: string;
@@ -55,8 +56,22 @@ interface MemberFormState {
   notes: string;
 }
 
-function emptyForm(defaultDue: number): MemberFormState {
+function suggestNextMemberNo(members: Member[]): string {
+  let maxNum = 0;
+  for (const m of members) {
+    const match = normalizeDigits(m.memberNo).match(/(\d+)\s*$/);
+    if (match) {
+      const n = Number.parseInt(match[1], 10);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  const next = Math.max(maxNum, members.length) + 1;
+  return `AM-${String(next).padStart(3, '0')}`;
+}
+
+function emptyForm(defaultDue: number, nextNo = 'AM-001'): MemberFormState {
   return {
+    memberNo: nextNo,
     name: '',
     fatherOrHusband: '',
     address: '',
@@ -94,7 +109,9 @@ export function MembersView({
 
   const [formOpen, setFormOpen] = useState(Boolean(openCreateInitially && canWrite));
   const [editingMember, setEditingMember] = useState<Member | null>(null);
-  const [form, setForm] = useState<MemberFormState>(() => emptyForm(defaultMonthlyDue));
+  const [form, setForm] = useState<MemberFormState>(() =>
+    emptyForm(defaultMonthlyDue, suggestNextMemberNo(members))
+  );
   const [formError, setFormError] = useState<string | null>(null);
 
   const [selectedMember, setSelectedMember] = useState<Member | null>(null);
@@ -103,6 +120,7 @@ export function MembersView({
 
   const [approveTarget, setApproveTarget] = useState<MemberApplication | null>(null);
   const [approveDue, setApproveDue] = useState(String(defaultMonthlyDue));
+  const [approveMemberNo, setApproveMemberNo] = useState('');
   const [rejectTarget, setRejectTarget] = useState<MemberApplication | null>(null);
   const [rejectReason, setRejectReason] = useState('');
 
@@ -132,13 +150,13 @@ export function MembersView({
       if (canWrite) {
         setViewTab('list');
         setEditingMember(null);
-        setForm(emptyForm(defaultMonthlyDue));
+        setForm(emptyForm(defaultMonthlyDue, suggestNextMemberNo(members)));
         setFormError(null);
         setFormOpen(true);
       }
       onConsumeInitialCreate?.();
     }
-  }, [openCreateInitially, canWrite, defaultMonthlyDue, onConsumeInitialCreate]);
+  }, [openCreateInitially, canWrite, defaultMonthlyDue, members, onConsumeInitialCreate]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -160,7 +178,7 @@ export function MembersView({
   const openCreate = () => {
     if (!canWrite) return;
     setEditingMember(null);
-    setForm(emptyForm(defaultMonthlyDue));
+    setForm(emptyForm(defaultMonthlyDue, suggestNextMemberNo(members)));
     setFormError(null);
     setFormOpen(true);
   };
@@ -170,6 +188,7 @@ export function MembersView({
     setSelectedMember(null);
     setEditingMember(member);
     setForm({
+      memberNo: member.memberNo,
       name: member.name,
       fatherOrHusband: member.fatherOrHusband ?? '',
       address: member.address,
@@ -191,9 +210,21 @@ export function MembersView({
     e.preventDefault();
     if (!canWrite) return;
     setFormError(null);
+    const cleanNo = form.memberNo.trim().slice(0, 32);
     const cleanNid = normalizeDigits(form.nid.trim());
     const cleanMobile = normalizeDigits(form.mobile.trim());
 
+    if (!cleanNo) return setFormError('সদস্য নিবন্ধন নম্বর লিখুন (যেমন: AM-001)।');
+    const duplicate = members.find(
+      (m) =>
+        m.id !== editingMember?.id &&
+        m.memberNo.trim().toLowerCase() === cleanNo.toLowerCase()
+    );
+    if (duplicate) {
+      return setFormError(
+        `এই নিবন্ধন নম্বর (${cleanNo}) ইতিমধ্যে "${duplicate.name}"-এর নামে ব্যবহৃত হয়েছে।`
+      );
+    }
     if (!form.name.trim()) return setFormError('সদস্যের পূর্ণ নাম লিখুন।');
     if (!form.address.trim()) return setFormError('সদস্যের ঠিকানা লিখুন।');
     if (!form.nomineeName.trim()) return setFormError('নমিনীর নাম লিখুন।');
@@ -203,13 +234,9 @@ export function MembersView({
 
     const dueAmt = parsePositiveNumber(form.monthlyDueAmount) || defaultMonthlyDue;
 
-    const nextNo = editingMember
-      ? editingMember.memberNo
-      : `AM-${String(members.length + 1).padStart(3, '0')}`;
-
     const saved: Member = {
       id: editingMember ? editingMember.id : generateId('mem'),
-      memberNo: nextNo,
+      memberNo: cleanNo,
       ownerUid: editingMember?.ownerUid,
       name: form.name.trim(),
       fatherOrHusband: form.fatherOrHusband.trim() || undefined,
@@ -427,6 +454,7 @@ export function MembersView({
                       onClick={() => {
                         setApproveTarget(app);
                         setApproveDue(String(app.monthlyDueAmount || defaultMonthlyDue));
+                        setApproveMemberNo(suggestNextMemberNo(members));
                       }}
                       className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#0F5C46] px-4 text-xs font-semibold text-white hover:bg-[#0B4736] sm:flex-none"
                     >
@@ -628,7 +656,7 @@ export function MembersView({
             onSubmit={(e) => {
               e.preventDefault();
               const due = parsePositiveNumber(approveDue) || defaultMonthlyDue;
-              onApproveApplication(approveTarget, due);
+              onApproveApplication(approveTarget, due, approveMemberNo.trim() || undefined);
               setApproveTarget(null);
             }}
             className="space-y-4"
@@ -636,17 +664,32 @@ export function MembersView({
             <p className="text-sm text-[#3D4F49]">
               অনুমোদন দিলে <strong>{approveTarget.name}</strong> সদস্য তালিকায় যুক্ত হবেন এবং তিনি শুধু নিজের ব্যক্তিগত তথ্য ও লেনদেন দেখতে পারবেন।
             </p>
-            <div>
-              <label className="mb-1 block text-sm font-medium text-[#11221C]">
-                নির্ধারিত মাসিক চাঁদা (৳)
-              </label>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={approveDue}
-                onChange={(e) => setApproveDue(e.target.value)}
-                className="min-h-[46px] w-full rounded-xl border border-[#D4DFDA] px-3.5 font-mono text-sm tabular-nums"
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-sm font-medium text-[#11221C]">
+                  নিবন্ধন নম্বর
+                </label>
+                <input
+                  type="text"
+                  maxLength={32}
+                  value={approveMemberNo}
+                  onChange={(e) => setApproveMemberNo(e.target.value)}
+                  placeholder="AM-001"
+                  className="min-h-[46px] w-full rounded-xl border border-[#D4DFDA] px-3.5 font-mono text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium text-[#11221C]">
+                  মাসিক চাঁদা (৳)
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={approveDue}
+                  onChange={(e) => setApproveDue(e.target.value)}
+                  className="min-h-[46px] w-full rounded-xl border border-[#D4DFDA] px-3.5 font-mono text-sm tabular-nums"
+                />
+              </div>
             </div>
             <button
               type="submit"
@@ -711,7 +754,20 @@ export function MembersView({
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-sm font-medium text-[#11221C]">
+                নিবন্ধন নম্বর *
+              </label>
+              <input
+                type="text"
+                maxLength={32}
+                value={form.memberNo}
+                onChange={(e) => setForm({ ...form, memberNo: e.target.value })}
+                placeholder="যেমন: AM-001"
+                className="min-h-[46px] w-full rounded-xl border border-[#D4DFDA] px-3.5 font-mono text-sm font-semibold text-[#0F5C46] focus:border-[#0F5C46]"
+              />
+            </div>
             <div>
               <label className="mb-1 block text-sm font-medium text-[#11221C]">সদস্যের নাম *</label>
               <input

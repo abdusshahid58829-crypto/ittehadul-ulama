@@ -23,6 +23,7 @@ import type {
   MemberApplication,
   NoticeItem,
   QarzInvestment,
+  RecoveryCodeItem,
   RouteId,
   SocietyProfile,
   UserAccount,
@@ -43,12 +44,14 @@ import {
   addLedgerEntry,
   approveApplicationAtomic,
   clearAllCloudData,
+  createRecoveryCode,
   deleteContributionAtomic,
   deleteFacilityAtomic,
   deleteInstallmentAtomic,
   deleteLedgerEntry,
   deleteMember,
   deleteNotice,
+  deleteRecoveryCode,
   deleteUserAccount,
   ensureUserProfile,
   importCloudDataset,
@@ -60,10 +63,12 @@ import {
   mapMemberAlertDoc,
   mapMemberDoc,
   mapNoticeDoc,
+  mapRecoveryCodeDoc,
   mapSettingsDoc,
   mapUserDoc,
   markMemberAlertRead,
   recordInstallmentAtomic,
+  redeemRecoveryCode,
   rejectApplication,
   saveMember,
   saveNotice,
@@ -115,6 +120,7 @@ export default function App() {
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
   const [notices, setNotices] = useState<NoticeItem[]>([]);
   const [memberAlerts, setMemberAlerts] = useState<MemberAlert[]>([]);
+  const [recoveryCodes, setRecoveryCodes] = useState<RecoveryCodeItem[]>([]);
   const [society, setSociety] = useState<SocietyProfile>(EMPTY_SOCIETY_PROFILE);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -166,6 +172,7 @@ export default function App() {
         setLedger([]);
         setNotices([]);
         setMemberAlerts([]);
+        setRecoveryCodes([]);
         setAuthReady(true);
         return;
       }
@@ -296,7 +303,19 @@ export default function App() {
           (error) => handleFirestoreError(error, OperationType.LIST, 'memberAlerts')
         )
       );
+      if (isSuperAdmin) {
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, 'recoveryCodes'), limit(50)),
+            (snap) => setRecoveryCodes(snap.docs.map((d) => mapRecoveryCodeDoc(d.id, d.data()))),
+            (error) => handleFirestoreError(error, OperationType.LIST, 'recoveryCodes')
+          )
+        );
+      } else {
+        setRecoveryCodes([]);
+      }
     } else {
+      setRecoveryCodes([]);
       // Strictly scoped member queries — NEVER reads users, ledger, or other members' records
       setUsers([]);
       setLedger([]);
@@ -347,7 +366,7 @@ export default function App() {
     return () => {
       unsubs.forEach((fn) => fn());
     };
-  }, [authReady, currentUid, currentUser?.id, canWrite]);
+  }, [authReady, currentUid, currentUser?.id, canWrite, isSuperAdmin]);
 
   const data: AppData = useMemo(
     () => ({
@@ -396,14 +415,19 @@ export default function App() {
     );
   };
 
-  const handleApproveApplication = (app: MemberApplication, monthlyDueAmount: number) => {
+  const handleApproveApplication = (
+    app: MemberApplication,
+    monthlyDueAmount: number,
+    memberNo?: string
+  ) => {
     if (!canWrite) return;
     void runAction(() =>
       approveApplicationAtomic(
         app,
         monthlyDueAmount,
         currentUser?.name ?? 'অ্যাডমিন',
-        members.length
+        members.length,
+        memberNo
       )
     );
   };
@@ -562,6 +586,41 @@ export default function App() {
     void runAction(() => deleteUserAccount(userId));
   };
 
+  // --- One-time Admin Personal Recovery Codes ---
+  const handleCreateRecoveryCode = async (
+    targetRole: 'admin' | 'super_admin',
+    noteLabel: string
+  ): Promise<string | null> => {
+    if (!isSuperAdmin || !currentUser) return null;
+    try {
+      const { plainCode } = await createRecoveryCode(targetRole, noteLabel, currentUser.id);
+      showToast('নতুন পারসোনাল রিকভারি কোড তৈরি হয়েছে। এখনই কপি করে রাখুন।');
+      return plainCode;
+    } catch (err) {
+      reportError(err);
+      return null;
+    }
+  };
+
+  const handleDeleteRecoveryCode = (codeHash: string) => {
+    if (!isSuperAdmin) return;
+    void runAction(async () => {
+      await deleteRecoveryCode(codeHash);
+      showToast('রিকভারি কোডটি বাতিল করা হয়েছে।');
+    });
+  };
+
+  const handleRedeemRecoveryCode = async (rawCode: string): Promise<'admin' | 'super_admin'> => {
+    if (!currentUser) throw new Error('NOT_SIGNED_IN');
+    const restoredRole = await redeemRecoveryCode(rawCode, currentUser.id, currentUser.email);
+    showToast(
+      restoredRole === 'super_admin'
+        ? 'সফল হয়েছে! আপনার সুপার অ্যাডমিন পদ পুনরুদ্ধার হয়েছে।'
+        : 'সফল হয়েছে! আপনার অ্যাডমিন পদ পুনরুদ্ধার হয়েছে।'
+    );
+    return restoredRole;
+  };
+
   if (!authReady) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[#F6F8F7] text-[#11221C]">
@@ -600,6 +659,14 @@ export default function App() {
             {cloudError}
           </div>
         )}
+        {toastMsg && !cloudError && (
+          <div
+            role="status"
+            className="fixed top-3 left-4 right-4 z-50 mx-auto max-w-md rounded-xl border border-[#BBD8CC] bg-[#E9F3EF] px-4 py-3 text-center text-xs font-semibold text-[#0F5C46] shadow-md"
+          >
+            {toastMsg}
+          </div>
+        )}
         <MemberPortalView
           user={currentUser}
           scope={scope}
@@ -608,6 +675,7 @@ export default function App() {
           alerts={memberAlerts}
           onMarkAlertRead={handleMarkAlertRead}
           onSubmitApplication={handleSubmitMemberApplication}
+          onRedeemRecoveryCode={handleRedeemRecoveryCode}
           onLogout={handleLogout}
         />
       </>
@@ -808,6 +876,10 @@ export default function App() {
               currentUserRole={currentUser.role}
               canWrite={canWrite}
               isSuperAdmin={isSuperAdmin}
+              recoveryCodes={recoveryCodes}
+              onCreateRecoveryCode={handleCreateRecoveryCode}
+              onDeleteRecoveryCode={handleDeleteRecoveryCode}
+              onRedeemRecoveryCode={handleRedeemRecoveryCode}
               onUpdateSociety={handleUpdateSociety}
               onImportBackup={handleImportBackup}
               onResetSampleData={handleResetSample}

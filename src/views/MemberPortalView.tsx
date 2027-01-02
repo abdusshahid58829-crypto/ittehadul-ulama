@@ -40,6 +40,7 @@ import {
 import { AppLogo } from '../components/AppLogo';
 import { BottomSheet } from '../components/BottomSheet';
 import { OfflineIndicator, PWAInstallButton } from '../components/PWAInstallBanner';
+import { RecoveryCodeRedeemCard } from '../components/RecoveryCodeRedeemCard';
 
 type MemberTab = 'home' | 'profile' | 'contributions' | 'loans' | 'notices' | 'contact';
 
@@ -51,6 +52,7 @@ interface MemberPortalViewProps {
   alerts: MemberAlert[];
   onMarkAlertRead: (alertId: string) => void;
   onSubmitApplication: (application: MemberApplication) => void;
+  onRedeemRecoveryCode: (rawCode: string) => Promise<'admin' | 'super_admin'>;
   onLogout: () => void;
 }
 
@@ -71,6 +73,7 @@ export function MemberPortalView({
   alerts,
   onMarkAlertRead,
   onSubmitApplication,
+  onRedeemRecoveryCode,
   onLogout,
 }: MemberPortalViewProps) {
   const [tab, setTab] = useState<MemberTab>('home');
@@ -905,6 +908,8 @@ export function MemberPortalView({
                   )}
                 </div>
               </section>
+
+              <RecoveryCodeRedeemCard onRedeem={onRedeemRecoveryCode} />
 
               <section className="space-y-3 rounded-2xl border border-[#DEE6E2] bg-white p-5">
                 <p className="text-xs text-[#52645D]">
